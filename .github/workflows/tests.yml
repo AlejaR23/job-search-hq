@@ -31,10 +31,13 @@ jobs:
       - run: python -I tools/hq-dashboard/test_state_path.py
       - run: python -I tools/hq-dashboard/test_search_profile.py
       - run: python -I tools/hq-dashboard/test_daily_search.py
+      - run: python -I tools/hq-dashboard/test_place_facts.py
       - run: python -I tools/hq-dashboard/test_discovery_sources.py
       - run: python -I tools/hq-dashboard/test_ai_shadow.py
       - run: python -I tools/hq-dashboard/test_review_search.py
+      - run: python -I tools/hq-dashboard/test_text_lead_engines.py
       - run: python -I tools/hq-dashboard/test_search_keys.py
+      - run: python -I tools/hq-dashboard/test_board_read_size.py
       - run: python -I tools/hq-dashboard/test_agent_search.py
       - run: python -I tools/hq-dashboard/test_agent_auth_folder.py
       - run: python -I tools/hq-dashboard/test_automatic_read_hosts.py
