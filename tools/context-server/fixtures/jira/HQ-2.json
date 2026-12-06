@@ -1,0 +1,518 @@
+{
+  "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+  "id": "17102",
+  "self": "https://job-search-hq.example.invalid/rest/api/3/issue/17102",
+  "key": "HQ-2",
+  "fields": {
+    "summary": "Show empty review states",
+    "description": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Background for the fictional Job Search HQ review workspace."
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Goal"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Tell the user when no jobs match the current review filter. ATATTfixture0002"
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Done when"
+            }
+          ]
+        },
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Show an empty state when no jobs match."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Offer a button that resets the filter."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Files"
+            }
+          ]
+        },
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "ui/review.js"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "ui/review.css"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Do not change"
+            }
+          ]
+        },
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Saved review filters."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "The export format."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Specification"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Empty review states",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "https://www.notion.so/4e7bb5d856bd42e9994e000000000001"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "status": {
+      "self": "https://job-search-hq.example.invalid/rest/api/3/status/102",
+      "name": "To Do",
+      "id": "102",
+      "description": "Current workflow step for the demo review workspace.",
+      "statusCategory": {
+        "self": "https://job-search-hq.example.invalid/rest/api/3/statuscategory/2",
+        "id": 2,
+        "key": "new",
+        "colorName": "blue-gray",
+        "name": "To Do"
+      }
+    },
+    "labels": [
+      "demo",
+      "review-workspace"
+    ],
+    "created": "2026-02-02T09:00:00.000+0000",
+    "updated": "2026-02-03T10:15:00.000+0000",
+    "assignee": {
+      "self": "https://job-search-hq.example.invalid/rest/api/3/user?accountId=fixture-account-2",
+      "accountId": "fixture-account-2",
+      "avatarUrls": {
+        "48x48": "https://job-search-hq.example.invalid/avatars/2/48.png",
+        "24x24": "https://job-search-hq.example.invalid/avatars/2/24.png",
+        "16x16": "https://job-search-hq.example.invalid/avatars/2/16.png",
+        "32x32": "https://job-search-hq.example.invalid/avatars/2/32.png"
+      },
+      "displayName": "Fixture Developer",
+      "active": true,
+      "timeZone": "Etc/UTC",
+      "accountType": "atlassian"
+    },
+    "reporter": {
+      "self": "https://job-search-hq.example.invalid/rest/api/3/user?accountId=fixture-account-1",
+      "accountId": "fixture-account-1",
+      "avatarUrls": {
+        "48x48": "https://job-search-hq.example.invalid/avatars/1/48.png",
+        "24x24": "https://job-search-hq.example.invalid/avatars/1/24.png",
+        "16x16": "https://job-search-hq.example.invalid/avatars/1/16.png",
+        "32x32": "https://job-search-hq.example.invalid/avatars/1/32.png"
+      },
+      "displayName": "Fixture Reporter",
+      "active": true,
+      "timeZone": "Etc/UTC",
+      "accountType": "atlassian"
+    },
+    "issuetype": {
+      "self": "https://job-search-hq.example.invalid/rest/api/3/issuetype/10001",
+      "id": "10001",
+      "description": "A discrete unit of work.",
+      "iconUrl": "https://job-search-hq.example.invalid/icons/task.svg",
+      "name": "Task",
+      "subtask": false,
+      "hierarchyLevel": 0
+    },
+    "project": {
+      "self": "https://job-search-hq.example.invalid/rest/api/3/project/10000",
+      "id": "10000",
+      "key": "HQ",
+      "name": "Job Search HQ",
+      "projectTypeKey": "software",
+      "simplified": true,
+      "avatarUrls": {
+        "48x48": "https://job-search-hq.example.invalid/avatars/project/48.png",
+        "24x24": "https://job-search-hq.example.invalid/avatars/project/24.png",
+        "16x16": "https://job-search-hq.example.invalid/avatars/project/16.png",
+        "32x32": "https://job-search-hq.example.invalid/avatars/project/32.png"
+      }
+    },
+    "priority": {
+      "self": "https://job-search-hq.example.invalid/rest/api/3/priority/3",
+      "iconUrl": "https://job-search-hq.example.invalid/icons/priority-medium.svg",
+      "name": "Medium",
+      "id": "3"
+    },
+    "components": [
+      {
+        "self": "https://job-search-hq.example.invalid/rest/api/3/component/10022",
+        "id": "10022",
+        "name": "Review workspace",
+        "description": "Features for organizing saved demo jobs."
+      }
+    ],
+    "comment": {
+      "comments": [
+        {
+          "self": "https://job-search-hq.example.invalid/rest/api/3/issue/17102/comment/19100",
+          "id": "19100",
+          "author": {
+            "self": "https://job-search-hq.example.invalid/rest/api/3/user?accountId=fixture-account-2",
+            "accountId": "fixture-account-2",
+            "avatarUrls": {
+              "48x48": "https://job-search-hq.example.invalid/avatars/2/48.png",
+              "24x24": "https://job-search-hq.example.invalid/avatars/2/24.png",
+              "16x16": "https://job-search-hq.example.invalid/avatars/2/16.png",
+              "32x32": "https://job-search-hq.example.invalid/avatars/2/32.png"
+            },
+            "displayName": "Fixture Developer",
+            "active": true,
+            "timeZone": "Etc/UTC",
+            "accountType": "atlassian"
+          },
+          "body": {
+            "type": "doc",
+            "version": 1,
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "The reset action can reuse the existing filter control."
+                  }
+                ]
+              }
+            ]
+          },
+          "updateAuthor": {
+            "self": "https://job-search-hq.example.invalid/rest/api/3/user?accountId=fixture-account-2",
+            "accountId": "fixture-account-2",
+            "avatarUrls": {
+              "48x48": "https://job-search-hq.example.invalid/avatars/2/48.png",
+              "24x24": "https://job-search-hq.example.invalid/avatars/2/24.png",
+              "16x16": "https://job-search-hq.example.invalid/avatars/2/16.png",
+              "32x32": "https://job-search-hq.example.invalid/avatars/2/32.png"
+            },
+            "displayName": "Fixture Developer",
+            "active": true,
+            "timeZone": "Etc/UTC",
+            "accountType": "atlassian"
+          },
+          "created": "2026-02-03T10:15:00.000+0000",
+          "updated": "2026-02-03T10:15:00.000+0000",
+          "jsdPublic": true
+        },
+        {
+          "self": "https://job-search-hq.example.invalid/rest/api/3/issue/17102/comment/19101",
+          "id": "19101",
+          "author": {
+            "self": "https://job-search-hq.example.invalid/rest/api/3/user?accountId=fixture-account-1",
+            "accountId": "fixture-account-1",
+            "avatarUrls": {
+              "48x48": "https://job-search-hq.example.invalid/avatars/1/48.png",
+              "24x24": "https://job-search-hq.example.invalid/avatars/1/24.png",
+              "16x16": "https://job-search-hq.example.invalid/avatars/1/16.png",
+              "32x32": "https://job-search-hq.example.invalid/avatars/1/32.png"
+            },
+            "displayName": "Fixture Reporter",
+            "active": true,
+            "timeZone": "Etc/UTC",
+            "accountType": "atlassian"
+          },
+          "body": {
+            "type": "doc",
+            "version": 1,
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Please confirm the demo acceptance checks."
+                  }
+                ]
+              }
+            ]
+          },
+          "updateAuthor": {
+            "self": "https://job-search-hq.example.invalid/rest/api/3/user?accountId=fixture-account-1",
+            "accountId": "fixture-account-1",
+            "avatarUrls": {
+              "48x48": "https://job-search-hq.example.invalid/avatars/1/48.png",
+              "24x24": "https://job-search-hq.example.invalid/avatars/1/24.png",
+              "16x16": "https://job-search-hq.example.invalid/avatars/1/16.png",
+              "32x32": "https://job-search-hq.example.invalid/avatars/1/32.png"
+            },
+            "displayName": "Fixture Reporter",
+            "active": true,
+            "timeZone": "Etc/UTC",
+            "accountType": "atlassian"
+          },
+          "created": "2026-02-02T09:00:00.000+0000",
+          "updated": "2026-02-02T09:00:00.000+0000",
+          "jsdPublic": true
+        }
+      ],
+      "self": "https://job-search-hq.example.invalid/rest/api/3/issue/17102/comment",
+      "maxResults": 2,
+      "total": 2,
+      "startAt": 0
+    },
+    "customfield_10016": 2,
+    "customfield_10020": [
+      {
+        "id": 12,
+        "name": "Demo sprint",
+        "state": "active",
+        "boardId": 3,
+        "goal": "Validate review workflows with fictional job entries.",
+        "startDate": "2026-02-02T09:00:00.000Z",
+        "endDate": "2026-02-13T17:00:00.000Z"
+      }
+    ],
+    "customfield_10034": {
+      "self": "https://job-search-hq.example.invalid/rest/api/3/customFieldOption/10021",
+      "id": "10021",
+      "value": "Internal demo"
+    },
+    "customfield_10041": [
+      {
+        "value": "Review UI",
+        "id": "10042"
+      },
+      {
+        "value": "Local fixtures",
+        "id": "10043"
+      }
+    ],
+    "attachment": [],
+    "fixVersions": [],
+    "issuelinks": [],
+    "resolutiondate": null
+  },
+  "renderedFields": {
+    "description": "<p>Background for the fictional Job Search HQ review workspace.</p><h2>Goal</h2><p>Tell the user when no jobs match the current review filter. ATATTfixture0002</p><h2>Done when</h2><ul><li>Show an empty state when no jobs match.</li><li>Offer a button that resets the filter.</li></ul><h2>Files</h2><ul><li>ui/review.js</li><li>ui/review.css</li></ul><h2>Do not change</h2><ul><li>Saved review filters.</li><li>The export format.</li></ul><h2>Specification</h2><p><a href=\"https://www.notion.so/4e7bb5d856bd42e9994e000000000001\">Empty review states</a></p>",
+    "created": "02/Feb/26 9:00 AM",
+    "updated": "03/Feb/26 10:15 AM",
+    "comment": {
+      "comments": [
+        {
+          "id": "19100",
+          "author": {
+            "self": "https://job-search-hq.example.invalid/rest/api/3/user?accountId=fixture-account-2",
+            "accountId": "fixture-account-2",
+            "avatarUrls": {
+              "48x48": "https://job-search-hq.example.invalid/avatars/2/48.png",
+              "24x24": "https://job-search-hq.example.invalid/avatars/2/24.png",
+              "16x16": "https://job-search-hq.example.invalid/avatars/2/16.png",
+              "32x32": "https://job-search-hq.example.invalid/avatars/2/32.png"
+            },
+            "displayName": "Fixture Developer",
+            "active": true,
+            "timeZone": "Etc/UTC",
+            "accountType": "atlassian"
+          },
+          "body": "<p>The reset action can reuse the existing filter control.</p>",
+          "created": "2026-02-03T10:15:00.000+0000"
+        },
+        {
+          "id": "19101",
+          "author": {
+            "self": "https://job-search-hq.example.invalid/rest/api/3/user?accountId=fixture-account-1",
+            "accountId": "fixture-account-1",
+            "avatarUrls": {
+              "48x48": "https://job-search-hq.example.invalid/avatars/1/48.png",
+              "24x24": "https://job-search-hq.example.invalid/avatars/1/24.png",
+              "16x16": "https://job-search-hq.example.invalid/avatars/1/16.png",
+              "32x32": "https://job-search-hq.example.invalid/avatars/1/32.png"
+            },
+            "displayName": "Fixture Reporter",
+            "active": true,
+            "timeZone": "Etc/UTC",
+            "accountType": "atlassian"
+          },
+          "body": "<p>Please confirm the demo acceptance checks.</p>",
+          "created": "2026-02-02T09:00:00.000+0000"
+        }
+      ],
+      "total": 2,
+      "maxResults": 2,
+      "startAt": 0
+    }
+  },
+  "changelog": {
+    "startAt": 0,
+    "maxResults": 1,
+    "total": 1,
+    "histories": [
+      {
+        "id": "10600",
+        "author": {
+          "self": "https://job-search-hq.example.invalid/rest/api/3/user?accountId=fixture-account-2",
+          "accountId": "fixture-account-2",
+          "avatarUrls": {
+            "48x48": "https://job-search-hq.example.invalid/avatars/2/48.png",
+            "24x24": "https://job-search-hq.example.invalid/avatars/2/24.png",
+            "16x16": "https://job-search-hq.example.invalid/avatars/2/16.png",
+            "32x32": "https://job-search-hq.example.invalid/avatars/2/32.png"
+          },
+          "displayName": "Fixture Developer",
+          "active": true,
+          "timeZone": "Etc/UTC",
+          "accountType": "atlassian"
+        },
+        "created": "2026-02-03T10:15:00.000+0000",
+        "items": [
+          {
+            "field": "status",
+            "fieldtype": "jira",
+            "fieldId": "status",
+            "from": "100",
+            "fromString": "Backlog",
+            "to": "102",
+            "toString": "To Do"
+          }
+        ]
+      }
+    ]
+  }
+}

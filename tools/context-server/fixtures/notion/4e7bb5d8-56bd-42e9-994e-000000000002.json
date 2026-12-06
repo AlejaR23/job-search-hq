@@ -1,0 +1,629 @@
+{
+  "object": "list",
+  "results": [
+    {
+      "object": "block",
+      "id": "7cf92d63-b4f5-4b5e-aae2-000000000001",
+      "parent": {
+        "type": "page_id",
+        "page_id": "4e7bb5d8-56bd-42e9-994e-000000000002"
+      },
+      "created_time": "2026-02-02T09:00:00.000Z",
+      "last_edited_time": "2026-02-03T10:15:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "has_children": false,
+      "archived": false,
+      "in_trash": false,
+      "type": "heading_2",
+      "heading_2": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "Export overview",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "Export overview",
+            "href": null
+          }
+        ],
+        "color": "default",
+        "is_toggleable": false
+      }
+    },
+    {
+      "object": "block",
+      "id": "7cf92d63-b4f5-4b5e-aae2-000000000002",
+      "parent": {
+        "type": "page_id",
+        "page_id": "4e7bb5d8-56bd-42e9-994e-000000000002"
+      },
+      "created_time": "2026-02-02T09:00:00.000Z",
+      "last_edited_time": "2026-02-03T10:15:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "has_children": false,
+      "archived": false,
+      "in_trash": false,
+      "type": "paragraph",
+      "paragraph": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "The export command produces a local CSV from a fictional review workspace.",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "The export command produces a local CSV from a fictional review workspace.",
+            "href": null
+          }
+        ],
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "7cf92d63-b4f5-4b5e-aae2-000000000003",
+      "parent": {
+        "type": "page_id",
+        "page_id": "4e7bb5d8-56bd-42e9-994e-000000000002"
+      },
+      "created_time": "2026-02-02T09:00:00.000Z",
+      "last_edited_time": "2026-02-03T10:15:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "has_children": false,
+      "archived": false,
+      "in_trash": false,
+      "type": "toggle",
+      "toggle": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "File naming examples",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "File naming examples",
+            "href": null
+          }
+        ],
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "7cf92d63-b4f5-4b5e-aae2-000000000004",
+      "parent": {
+        "type": "page_id",
+        "page_id": "4e7bb5d8-56bd-42e9-994e-000000000002"
+      },
+      "created_time": "2026-02-02T09:00:00.000Z",
+      "last_edited_time": "2026-02-03T10:15:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "has_children": false,
+      "archived": false,
+      "in_trash": false,
+      "type": "code",
+      "code": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "title,status,reviewed_on",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "title,status,reviewed_on",
+            "href": null
+          }
+        ],
+        "caption": [],
+        "language": "plain text"
+      }
+    },
+    {
+      "object": "block",
+      "id": "7cf92d63-b4f5-4b5e-aae2-000000000005",
+      "parent": {
+        "type": "page_id",
+        "page_id": "4e7bb5d8-56bd-42e9-994e-000000000002"
+      },
+      "created_time": "2026-02-02T09:00:00.000Z",
+      "last_edited_time": "2026-02-03T10:15:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "has_children": false,
+      "archived": false,
+      "in_trash": false,
+      "type": "heading_2",
+      "heading_2": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "Export behavior",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "Export behavior",
+            "href": null
+          }
+        ],
+        "color": "default",
+        "is_toggleable": false
+      }
+    },
+    {
+      "object": "block",
+      "id": "7cf92d63-b4f5-4b5e-aae2-000000000006",
+      "parent": {
+        "type": "page_id",
+        "page_id": "4e7bb5d8-56bd-42e9-994e-000000000002"
+      },
+      "created_time": "2026-02-02T09:00:00.000Z",
+      "last_edited_time": "2026-02-03T10:15:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "has_children": false,
+      "archived": false,
+      "in_trash": false,
+      "type": "paragraph",
+      "paragraph": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "Export the rows that are visible in the review workspace at the moment the user chooses Download CSV. Apply the current selection, filter, and sort order to produce the row list. Keep the header in a fixed order so a second export from the same view can be compared with the first one. The export operation leaves the visible review state and all saved job records intact.",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "Export the rows that are visible in the review workspace at the moment the user chooses Download CSV. Apply the current selection, filter, and sort order to produce the row list. Keep the header in a fixed order so a second export from the same view can be compared with the first one. The export operation leaves the visible review state and all saved job records intact.",
+            "href": null
+          }
+        ],
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "7cf92d63-b4f5-4b5e-aae2-000000000007",
+      "parent": {
+        "type": "page_id",
+        "page_id": "4e7bb5d8-56bd-42e9-994e-000000000002"
+      },
+      "created_time": "2026-02-02T09:00:00.000Z",
+      "last_edited_time": "2026-02-03T10:15:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "has_children": false,
+      "archived": false,
+      "in_trash": false,
+      "type": "bulleted_list_item",
+      "bulleted_list_item": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "Write a header even when there are no visible rows. Use title, status, and reviewed_on as the column names. An empty optional date should produce an empty cell so that importers can keep the same column mapping for every row. Keep the column names in English even if a display label is translated.",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "Write a header even when there are no visible rows. Use title, status, and reviewed_on as the column names. An empty optional date should produce an empty cell so that importers can keep the same column mapping for every row. Keep the column names in English even if a display label is translated.",
+            "href": null
+          }
+        ],
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "7cf92d63-b4f5-4b5e-aae2-000000000008",
+      "parent": {
+        "type": "page_id",
+        "page_id": "4e7bb5d8-56bd-42e9-994e-000000000002"
+      },
+      "created_time": "2026-02-02T09:00:00.000Z",
+      "last_edited_time": "2026-02-03T10:15:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "has_children": false,
+      "archived": false,
+      "in_trash": false,
+      "type": "bulleted_list_item",
+      "bulleted_list_item": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "Use a stable UTF-8 encoding so punctuation in simulated job titles round-trips. If a cell contains a comma, a quote, or a line break, wrap the cell in quotes and double any quote inside it. Keep spacing inside a title when the content itself includes multiple spaces.",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "Use a stable UTF-8 encoding so punctuation in simulated job titles round-trips. If a cell contains a comma, a quote, or a line break, wrap the cell in quotes and double any quote inside it. Keep spacing inside a title when the content itself includes multiple spaces.",
+            "href": null
+          }
+        ],
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "7cf92d63-b4f5-4b5e-aae2-000000000009",
+      "parent": {
+        "type": "page_id",
+        "page_id": "4e7bb5d8-56bd-42e9-994e-000000000002"
+      },
+      "created_time": "2026-02-02T09:00:00.000Z",
+      "last_edited_time": "2026-02-03T10:15:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "has_children": false,
+      "archived": false,
+      "in_trash": false,
+      "type": "bulleted_list_item",
+      "bulleted_list_item": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "Exercise the download on a view with one row, a filtered view with a few rows, and a view that matches no rows. Check that every exported row comes from the same captured selection. If the view changes while the export is being prepared, the download should still reflect the original selection.",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "Exercise the download on a view with one row, a filtered view with a few rows, and a view that matches no rows. Check that every exported row comes from the same captured selection. If the view changes while the export is being prepared, the download should still reflect the original selection.",
+            "href": null
+          }
+        ],
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "7cf92d63-b4f5-4b5e-aae2-000000000010",
+      "parent": {
+        "type": "page_id",
+        "page_id": "4e7bb5d8-56bd-42e9-994e-000000000002"
+      },
+      "created_time": "2026-02-02T09:00:00.000Z",
+      "last_edited_time": "2026-02-03T10:15:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "has_children": false,
+      "archived": false,
+      "in_trash": false,
+      "type": "bulleted_list_item",
+      "bulleted_list_item": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "When records share a review date, retain the order already shown on screen. Open the demo file in a CSV reader, check the row count, and compare each field to the original visible record. Include at least one fictional title with a comma and one with an embedded quote so the format checks cover both cases.",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "When records share a review date, retain the order already shown on screen. Open the demo file in a CSV reader, check the row count, and compare each field to the original visible record. Include at least one fictional title with a comma and one with an embedded quote so the format checks cover both cases.",
+            "href": null
+          }
+        ],
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "7cf92d63-b4f5-4b5e-aae2-000000000011",
+      "parent": {
+        "type": "page_id",
+        "page_id": "4e7bb5d8-56bd-42e9-994e-000000000002"
+      },
+      "created_time": "2026-02-02T09:00:00.000Z",
+      "last_edited_time": "2026-02-03T10:15:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "has_children": false,
+      "archived": false,
+      "in_trash": false,
+      "type": "paragraph",
+      "paragraph": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "Keep the default file name consistent across downloads from the same review view. The confirmation message should give the user enough information to locate the downloaded file and should remain visible when the browser opens its download prompt. Test a blocked download separately so the normal success message only appears after the download is triggered.",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "Keep the default file name consistent across downloads from the same review view. The confirmation message should give the user enough information to locate the downloaded file and should remain visible when the browser opens its download prompt. Test a blocked download separately so the normal success message only appears after the download is triggered.",
+            "href": null
+          }
+        ],
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "7cf92d63-b4f5-4b5e-aae2-000000000012",
+      "parent": {
+        "type": "page_id",
+        "page_id": "4e7bb5d8-56bd-42e9-994e-000000000002"
+      },
+      "created_time": "2026-02-02T09:00:00.000Z",
+      "last_edited_time": "2026-02-03T10:15:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "has_children": false,
+      "archived": false,
+      "in_trash": false,
+      "type": "paragraph",
+      "paragraph": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "Use the same fixture dataset when comparing repeat exports. The sample data should cover a blank review date, a mix of saved states, and ties in the visible sort order. Compare the exported rows as data and also check that the header text matches the documented order. Retain the fixtures for later changes to the review and export controls.",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "Use the same fixture dataset when comparing repeat exports. The sample data should cover a blank review date, a mix of saved states, and ties in the visible sort order. Compare the exported rows as data and also check that the header text matches the documented order. Retain the fixtures for later changes to the review and export controls.",
+            "href": null
+          }
+        ],
+        "color": "default"
+      }
+    },
+    {
+      "object": "block",
+      "id": "7cf92d63-b4f5-4b5e-aae2-000000000013",
+      "parent": {
+        "type": "page_id",
+        "page_id": "4e7bb5d8-56bd-42e9-994e-000000000002"
+      },
+      "created_time": "2026-02-02T09:00:00.000Z",
+      "last_edited_time": "2026-02-03T10:15:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "has_children": false,
+      "archived": false,
+      "in_trash": false,
+      "type": "heading_2",
+      "heading_2": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "Export presentation",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "Export presentation",
+            "href": null
+          }
+        ],
+        "color": "default",
+        "is_toggleable": false
+      }
+    },
+    {
+      "object": "block",
+      "id": "7cf92d63-b4f5-4b5e-aae2-000000000014",
+      "parent": {
+        "type": "page_id",
+        "page_id": "4e7bb5d8-56bd-42e9-994e-000000000002"
+      },
+      "created_time": "2026-02-02T09:00:00.000Z",
+      "last_edited_time": "2026-02-03T10:15:00.000Z",
+      "created_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "last_edited_by": {
+        "object": "user",
+        "id": "6f2ee2dc-f499-4003-942f-000000000001"
+      },
+      "has_children": false,
+      "archived": false,
+      "in_trash": false,
+      "type": "paragraph",
+      "paragraph": {
+        "rich_text": [
+          {
+            "type": "text",
+            "text": {
+              "content": "Copy for the download dialog is covered by a separate design exercise.",
+              "link": null
+            },
+            "annotations": {
+              "bold": false,
+              "italic": false,
+              "strikethrough": false,
+              "underline": false,
+              "code": false,
+              "color": "default"
+            },
+            "plain_text": "Copy for the download dialog is covered by a separate design exercise.",
+            "href": null
+          }
+        ],
+        "color": "default"
+      }
+    }
+  ],
+  "next_cursor": null,
+  "has_more": false,
+  "type": "block",
+  "block": {}
+}

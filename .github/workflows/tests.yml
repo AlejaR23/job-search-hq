@@ -44,6 +44,9 @@ jobs:
       - run: python -I tools/hq-dashboard/test_agent_search.py
       - run: python -I tools/hq-dashboard/test_agent_auth_folder.py
       - run: python -I tools/hq-dashboard/test_automatic_read_hosts.py
+      - run: python -I tools/context-server/tests/test_server.py
+      - run: python -I tools/context-server/tests/test_parsing.py
+      - run: python -I tools/context-server/tests/test_live.py
       # Card 03: closing and re-check.
       - run: python -I tools/hq-dashboard/test_board_reads.py
       - run: python -I tools/tracker/test_store.py
