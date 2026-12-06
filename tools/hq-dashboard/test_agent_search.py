@@ -31,7 +31,7 @@ shadow = load('ai_shadow')
 
 DAY = date(2026, 11, 26)
 KEY = 'sk-fixture-search-private-7XQ9'
-URL = 'https://jobs.example.invalid/jobs/1'
+URL = 'https://jobs.fable-workshop.example/jobs/1'
 PLAN = dict(queries=[], employers=[], filters=[])
 ROW = dict(url=URL, title='Research Analyst', company='Fable Workshop', reason='<b>Matches the role</b>')
 

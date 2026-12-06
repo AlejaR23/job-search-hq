@@ -3,3 +3,4 @@
 openpyxl==3.1.5
 python-docx==1.2.0
 Pillow==12.3.0
+tzdata==2026.2

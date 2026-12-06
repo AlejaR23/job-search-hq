@@ -5,6 +5,7 @@ from html.parser import HTMLParser
 import json
 import re
 from urllib.parse import parse_qs, urljoin, urlsplit
+import unicodedata
 
 LABEL, PACE, CAP, TIMEOUT = 'Employer careers pages', 0.35, 140, 10
 ATS = {'boards.greenhouse.io': 'greenhouse', 'job-boards.greenhouse.io': 'greenhouse',
@@ -27,9 +28,10 @@ def host(url):
         return ''
 
 
-def is_lead(url):
+def is_lead(url, additional_hosts=()):
     domain = host(url)
-    return (any(domain == name or domain.endswith('.' + name) for name in LEAD_HOSTS)
+    names = (*LEAD_HOSTS, *(name.strip().lower().rstrip('.') for name in additional_hosts))
+    return (any(domain == name or domain.endswith('.' + name) for name in names)
             or bool(re.search(r'(^|\.)(?:adzuna|careerjet|indeed|glassdoor)\.(?:co\.)?[a-z]{2}$', domain)))
 
 
@@ -59,7 +61,40 @@ def board_for(url):
     if provider and re.fullmatch(r'[\w-]{1,80}', token, re.ASCII):
         return dict(provider=provider, board=token)
     return None
-    return None
+
+
+COMPANY_SUFFIXES = {'inc', 'incorporated', 'ltd', 'limited', 'llc', 'corp', 'corporation', 'gmbh'}
+
+
+def company_key(value):
+    normalized = unicodedata.normalize('NFKD', value.casefold())
+    plain = ''.join(c for c in normalized if not unicodedata.combining(c))
+    words = re.findall(r'[^\W_]+', plain)
+    while len(words) > 1 and words[-1] in COMPANY_SUFFIXES:
+        words.pop()
+    return ''.join(words)
+
+
+def employer_provenance(url, company):
+    domain = host(url)
+    if domain in ATS or board_for(url):
+        return True
+    if not domain:
+        return False
+    # Strip only common two-part public suffixes. The company must match
+    # the registrant label, never a subdomain controlled by a listing site.
+    labels = domain.split('.')
+    if len(labels) < 2:
+        return False
+    index = -3 if len(labels[-1]) == 2 and labels[-2] in ('co', 'com', 'net', 'org') else -2
+    if len(labels) < -index:
+        return False
+    label, name = company_key(labels[index]), company_key(company)
+    first = company_key((re.findall(r'[^\W\d_]{4,}', company) or [''])[0])
+    # Legal names often add a country or entity ("Example Uruguay S.R.L." on example.com),
+    # so the registrant label may appear inside the company name, or its first word in the label.
+    return bool(label) and (label == name or (len(label) >= 4 and label in name)
+                            or (len(first) >= 4 and first in label))
 
 
 class Page(HTMLParser):
@@ -125,21 +160,27 @@ def posting(raw, url, today):
     title = field(raw.get('title'))
     if not (company and title):
         return None
-    locations = []
+    locations, address_countries = [], []
     for location in values(raw.get('jobLocation')):
         address = location.get('address') if isinstance(location, dict) else None
         if isinstance(address, dict):
             country = address.get('addressCountry')
             if isinstance(country, dict):
-                country = country.get('name')
+                country = country.get('identifier') or country.get('name')
+            if field(country):
+                address_countries.append(field(country))
             locations += [field(address.get('addressLocality')), field(address.get('addressRegion')), field(country)]
     remote = raw.get('jobLocationType') == 'TELECOMMUTE' or any(
         isinstance(part, str) and 'remote' in part.casefold() for part in locations)
+    applicant_places = []
     if remote:
         locations.append('Remote')
         for region in values(raw.get('applicantLocationRequirements')):
             if isinstance(region, dict):
-                locations.append(field(region.get('name')))
+                label = field(region.get('identifier') or region.get('name'))
+                if label:
+                    locations.append(label)
+                    applicant_places.append((label, region.get('@type') == 'Country'))
     canonical = field(raw.get('url'), 2000)
     if canonical:
         try:
@@ -150,13 +191,18 @@ def posting(raw, url, today):
             pass
     expiry = field(raw.get('validThrough'))[:10]
     posted = field(raw.get('datePosted'))[:10]
-    return dict(provider='careers_page', date_source='careers_page', company=company, title=title,
+    job = dict(provider='careers_page', date_source='careers_page', company=company, title=title,
                 link=url, posting_id=url, place_text=', '.join(dict.fromkeys(filter(None, locations))),
                 posted_on=posted, remote=remote, open=not expiry or expiry >= today.isoformat(),
                 description=field(re.sub(r'<[^>]*>', ' ', unescape(field(raw.get('description'), 24000))), 20000))
+    if remote and applicant_places and all(is_country for _, is_country in applicant_places):
+        job['applicant_countries'] = [label for label, _ in applicant_places]
+    elif not remote and address_countries:
+        job['location_countries'] = address_countries
+    return job
 
 
-def read(fetch, urls, today=None, blocked=None, closed=lambda text: False):
+def read(fetch, urls, today=None, blocked=None, closed=lambda text: False, *, lead_hosts=()):
     today = today or date.today()
     blocked = {} if blocked is None else blocked
     jobs, boards, errors, visited = [], [], [], set()
@@ -164,7 +210,7 @@ def read(fetch, urls, today=None, blocked=None, closed=lambda text: False):
     while pending and len(visited) < CAP:
         link = pending.pop(0)
         domain = host(link)
-        if (not domain or link in visited or domain in blocked or is_lead(link)
+        if (not domain or link in visited or domain in blocked or is_lead(link, lead_hosts)
                 or urlsplit(link).scheme != 'https'):
             continue
         visited.add(link)
@@ -183,7 +229,7 @@ def read(fetch, urls, today=None, blocked=None, closed=lambda text: False):
                                else 'The site requires a bot check or disallows automatic reading.')
             blocked[host(final)] = blocked[domain]
             continue
-        if status != 200 or is_lead(final):
+        if status != 200 or is_lead(final, lead_hosts):
             continue
         page = Page()
         try:
@@ -204,7 +250,9 @@ def read(fetch, urls, today=None, blocked=None, closed=lambda text: False):
         for raw in structured:
             job = posting(raw, final, today)
             if job:
-                if closed(visible):
+                if not employer_provenance(final, job['company']):
+                    job.update(open=False, lead=True)
+                elif closed(visible):
                     job['open'] = False
                 jobs.append(job)
         for href in page.links[:300]:

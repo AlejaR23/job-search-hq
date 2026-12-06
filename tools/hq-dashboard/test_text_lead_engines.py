@@ -145,7 +145,7 @@ class TextLeadEngines(unittest.TestCase):
         custom = b'''<rss><channel><item><title>Research Analyst at Fable Workshop</title>
         <link>https://feed-aggregator.example.invalid/jobs/1</link>
         <pubDate>Fri, 4 Dec 2026 10:00:00 GMT</pubDate></item></channel></rss>'''
-        employer_url = 'https://fable-workshop.example.invalid/jobs/research'
+        employer_url = 'https://fable-workshop.example/jobs/research'
         employer = dict(name='Fable Workshop', url=employer_url, why='Fixture employer.')
         posting = {'@type': 'JobPosting', 'title': 'Research Analyst',
                    'hiringOrganization': {'name': 'Fable Workshop'}, 'datePosted': '2026-12-02'}

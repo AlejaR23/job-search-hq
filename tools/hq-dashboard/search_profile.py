@@ -11,7 +11,7 @@ import re
 
 
 DEFAULTS = {'daily_land_limit': 30, 'judge_budget': 20,
-            'max_per_company': 3, 'wild_cards': 3, 'landing_max_age_days': 14}
+            'max_per_company': 3, 'wild_cards': 3}
 WORKDAY_DEFAULTS = {'workday_page_pause_seconds': 1.5,
                     'workday_board_budget_seconds': 360,
                     'workday_run_budget_seconds': 1500}
@@ -71,6 +71,10 @@ def load(path):
         for index, word in enumerate(items(value, name)):
             text(word, f'{name}[{index}]')
 
+    def integer(value, name, minimum):
+        if type(value) is not int or value < minimum:
+            problems.append(f'{name} must be a whole number of at least {minimum}.')
+
     def day(value, name):
         try:
             if not isinstance(value, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', value):
@@ -93,6 +97,8 @@ def load(path):
         lane = obj(value, name)
         for key in ('id', 'label'):
             text(lane.get(key), name + '.' + key)
+        if 'priority' in lane:
+            integer(lane['priority'], name + '.priority', 0)
         lane_id = lane.get('id')
         if isinstance(lane_id, str):
             if lane_id in lane_ids:
@@ -105,6 +111,8 @@ def load(path):
     seniority = obj(goals.get('seniority'), 'goals.seniority')
     for key in ('allowed', 'stretch'):
         words(seniority.get(key), 'goals.seniority.' + key)
+    if 'stretch_gap_years' in seniority:
+        integer(seniority['stretch_gap_years'], 'goals.seniority.stretch_gap_years', 0)
     words(goals.get('stretch_interests'), 'goals.stretch_interests')
     proven = obj(profile.get('proven'), 'proven')
     for index, value in enumerate(items(proven.get('skills'), 'proven.skills')):
@@ -118,12 +126,31 @@ def load(path):
     text(rules.get('home_country'), 'work_rules.home_country')
     for key in ('authorized_countries', 'remote_regions', 'work_modes'):
         words(rules.get(key), 'work_rules.' + key)
+    if 'location_aliases' in rules:
+        for alias, target in obj(rules['location_aliases'], 'work_rules.location_aliases').items():
+            text(alias, 'work_rules.location_aliases key')
+            text(target, 'work_rules.location_aliases value')
+    for index, value in enumerate(items(rules.get('languages', []), 'work_rules.languages')):
+        name = f'work_rules.languages[{index}]'
+        language = obj(value, name)
+        for key in ('code', 'level'):
+            text(language.get(key), name + '.' + key)
     for key in ('relocation_wish', 'sponsorship_needed'):
         if not isinstance(rules.get(key), bool):
             problems.append('work_rules.' + key + ' must be true or false.')
     if 'show_unconfirmed_places' in rules and not isinstance(rules['show_unconfirmed_places'], bool):
         problems.append('work_rules.show_unconfirmed_places must be true or false.')
     search = obj(profile.get('search'), 'search')
+    for key in ('max_posting_age_days', 'landing_max_age_days', 'feedback_window_days'):
+        if key in search:
+            integer(search[key], 'search.' + key, 1)
+    for key in ('sources', 'market_priority', 'posting_languages', 'lead_hosts'):
+        if key in search:
+            words(search[key], 'search.' + key)
+    if 'allow_undated_leads' in search and type(search['allow_undated_leads']) is not bool:
+        problems.append('search.allow_undated_leads must be true or false.')
+    if search.get('date_basis', 'earliest') not in ('earliest', 'posting_date'):
+        problems.append('search.date_basis must be earliest or posting_date.')
     sources = items(search.setdefault('search_sources', []), 'search.search_sources')
     if any(source not in SEARCH_SOURCES for source in sources):
         problems.append('search.search_sources may only include ' + ', '.join(SEARCH_SOURCES) + '.')
@@ -159,7 +186,7 @@ def load(path):
             text(exclusion.get('reason'), name + '.reason')
     for key, default in DEFAULTS.items():
         search.setdefault(key, default)
-        minimum = 1 if key in ('daily_land_limit', 'max_per_company', 'landing_max_age_days') else 0
+        minimum = 1 if key in ('daily_land_limit', 'max_per_company') else 0
         if type(search[key]) is not int or search[key] < minimum:
             problems.append('search.' + key + f' must be a whole number of at least {minimum}.')
     if type(search.setdefault('ai_shadow', False)) is not bool:
@@ -183,6 +210,13 @@ def load(path):
     text(review.get('reviewed_by'), 'review.reviewed_by')
     day(review.get('reviewed_on'), 'review.reviewed_on')
     words(review.get('open_questions'), 'review.open_questions')
+    if 'rules' in review:
+        words(review['rules'], 'review.rules')
+    preferences = obj(profile.get('recommendations', {}), 'recommendations')
+    if 'want_weight' in preferences:
+        weight = preferences['want_weight']
+        if type(weight) not in (int, float) or not 0 <= weight < float('inf'):
+            problems.append('recommendations.want_weight must be a finite nonnegative number.')
     if problems:
         raise ProfileError(problems)
     return profile

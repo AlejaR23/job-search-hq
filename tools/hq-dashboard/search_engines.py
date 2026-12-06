@@ -214,7 +214,9 @@ def remember_board(backlog, owner, board, day, answered, count, reason):
 def normalize_extra(raw, board, day):
     provider = board['provider']
     location = raw.get('location') or {}
+    country = ''
     if isinstance(location, dict):
+        country = location.get('country')
         place = ', '.join(filter(None, [location.get('city'), location.get('region'), location.get('country')]))
         if location.get('remote'):
             place += ' Remote'
@@ -234,7 +236,8 @@ def normalize_extra(raw, board, day):
         link = f"https://jobs.smartrecruiters.com/{board['board']}/{posting_id}"
     if provider == 'amazon':
         link = urljoin('https://www.amazon.jobs/', raw.get('job_path') or '')
-        place = ', '.join(filter(None, (raw.get('location'), raw.get('country_code'))))
+        country = raw.get('country_code')
+        place = ', '.join(filter(None, (raw.get('location'), country)))
         if isinstance(stamp, str):
             for pattern in ('%B %d, %Y', '%b %d, %Y'):
                 try:
@@ -244,11 +247,14 @@ def normalize_extra(raw, board, day):
                     continue
     if not (title and search.boards.safe_link(link)):
         return None
-    return dict(title=careers.field(title), company=careers.field(company) or board['label'], link=link,
+    job = dict(title=careers.field(title), company=careers.field(company) or board['label'], link=link,
                 provider=provider, board=board['board'], posting_id=str(posting_id or link),
                 place_text=place, remote=search.boards.remote_location(place), open=raw.get('active') is not False,
                 posted_on=search.boards.iso_day(stamp), date_source=provider,
                 description=search.boards.clean_text(description, 20000))
+    if isinstance(country, str) and country.strip():
+        job['location_countries'] = [country]
+    return job
 
 
 def extra_rows(board, queries, fetch, day):
@@ -306,6 +312,7 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
     blocked, batches, hits = {}, [], {}
     web = None
     stopped = stopped or {}
+    prefs = search.preferences.resolve(profile)
     for name in FEEDS:
         module = load(name)
         options = options_for(settings, name)
@@ -330,7 +337,7 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
                 ledger = module.Usage(usage or root / 'work' / 'ai-usage.sqlite3', owner,
                                       day, run_id or day.isoformat())
                 context = module.context(profile, queries, plan['employers'], list(agent_feedback), agent_guard)
-                found, reason = module.read(store, options, ledger, context, agent_guard, search.boards.safe_link)
+                found, reason = module.read(store, options, ledger, context, agent_guard, search.boards.safe_link, prefs=prefs)
             except module.auth.Stop as error:
                 reason = str(error)
             except (OSError, ValueError, TypeError, sqlite3.Error):
@@ -349,6 +356,8 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
         # Keep rows already yielded when a later request fails.
         groups = [[query] for query in queries[:module.CAP]] if name in KEYED else [queries]
         run_options = {'day': day} if name in TEXT_FEEDS else {}
+        if name in ('adzuna', 'jobsdato', 'rss_feeds'):
+            run_options['max_age_days'] = prefs.posting_age_days('review')
         for group in groups:
             try:
                 found.extend(public_hits(module.read(transport, group, options, **run_options), options, name))
@@ -379,7 +388,7 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
     text_lead_urls = {row['url'].split('#', 1)[0] for name in TEXT_FEEDS for row in hits.get(name, [])}
 
     def is_lead(url):
-        return careers.is_lead(url) or url.split('#', 1)[0] in text_lead_urls
+        return careers.is_lead(url, prefs.search['lead_hosts']) or url.split('#', 1)[0] in text_lead_urls
 
     urls = [row['url'] for name, rows in hits.items() if name != 'agent_search' for row in rows
             if search.boards.safe_link(row['url'])]
@@ -407,12 +416,13 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
                 time.sleep(max(0, last.get(domain, 0) + careers.PACE - time.monotonic()))
                 last[domain] = time.monotonic()
             response = page(url)
-            if response and len(response) > 3 and response[3].split('#', 1)[0] in text_lead_urls:
+            if response and len(response) > 3 and is_lead(response[3]):
                 return None
             return response
 
         page_jobs, _, detected, page_errors = careers.read(
-            polite, [url for url in urls if not read_disallowed(url)], day, blocked, links._closed)
+            polite, [url for url in urls if not read_disallowed(url)], day, blocked, links._closed,
+            lead_hosts=prefs.search['lead_hosts'])
         url_boards = [(url, careers.board_for(url)) for url in urls]
         for board in [*detected, *(b for url, b in url_boards if b and not careers.host(url) in blocked)]:
             domain = board.get('host', '')
@@ -449,7 +459,8 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
                 return answer
 
             agent_urls = list(agent_reasons)
-            agent_jobs, _, detected, errors = careers.read(read_agent_page, agent_urls, day, blocked, links._closed)
+            agent_jobs, _, detected, errors = careers.read(
+                read_agent_page, agent_urls, day, blocked, links._closed, lead_hosts=prefs.search['lead_hosts'])
             page_errors.extend(errors)
             direct = [board for url in agent_urls if careers.host(url) not in blocked
                       and (board := careers.board_for(url))]
@@ -597,6 +608,10 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
             for job in sorted([*agent_jobs, *employer_jobs], key=lambda row: row.get('posted_on') or '', reverse=True):
                 link = job['link'].split('#', 1)[0]
                 if job.get('open') is True and link in agent_reasons and link not in explicitly_closed:
+                    jobs.append(dict(job, found_by=load(name).LABEL, agent_reason=agent_reasons.pop(link)))
+            for job in agent_jobs:
+                link = job['link'].split('#', 1)[0]
+                if job.get('lead') and link in agent_reasons:
                     jobs.append(dict(job, found_by=load(name).LABEL, agent_reason=agent_reasons.pop(link)))
             continue
         for hit in hits.get(name, []):

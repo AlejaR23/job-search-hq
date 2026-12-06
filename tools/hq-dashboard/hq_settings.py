@@ -3,6 +3,8 @@ import json
 import os
 import re
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+import importlib.util
 
 
 SEARCH_KEYS_FILE = 'work/search-keys.json'
@@ -56,20 +58,29 @@ def load_search_keys(root=None):
     return credentials, ''
 
 
-def load(root=None, defaults_root=None):
+def load(root=None, defaults_root=None, *, merge_search_engines=False):
     """Read neutral defaults and optional private overrides on every call."""
     defaults = Path(defaults_root) if defaults_root is not None else Path(root) if root is not None else app_root()
     root = Path(root) if root is not None else data_root()
     values = json.loads((defaults / 'settings.example.json').read_text(encoding='utf-8'))
     values = {key: value for key, value in values.items() if not key.startswith('_')}
     private = root / 'settings.json'
+    if merge_search_engines:
+        # The resolver describes user-supplied hosts. The legacy reader still
+        # uses the restrictions from the bundled platform settings.
+        values['no_automatic_read_hosts'] = []
     if private.is_file():
         overrides = json.loads(private.read_text(encoding='utf-8'))
         for key, value in overrides.items():
             if key.startswith('_'):
                 continue
-            if key not in values:
+            if key not in values and key not in ('ai', 'tracker', 'ui'):
                 raise ValueError(f'Unknown setting: {key}')
+            if key == 'search_engines' and merge_search_engines and isinstance(value, dict):
+                spec = importlib.util.spec_from_file_location('settings_user_prefs', Path(__file__).with_name('user_prefs.py'))
+                prefs = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(prefs)
+                value = prefs.merge_engines(values[key], value)
             values[key] = value
     links = values['owner_links']
     if not isinstance(links, list) or any(
@@ -92,6 +103,39 @@ def load(root=None, defaults_root=None):
             not isinstance(options, dict) or type(options.get('enabled', True)) is not bool
             for options in engines.values()):
         raise ValueError('Search engine settings must be objects with a true or false enabled setting.')
+    for name, options in engines.items():
+        for key in ('markets', 'locales'):
+            mapping = options.get(key, {})
+            if not isinstance(mapping, dict) or any(
+                    not isinstance(v, str) or not k.strip() or not v.strip()
+                    for k, v in mapping.items()):
+                raise ValueError(f'search_engines.{name}.{key} must map places to nonempty text.')
+    for key in ('ai', 'tracker', 'ui', 'daily_run'):
+        if not isinstance(values.get(key, {}), dict):
+            raise ValueError(f'{key} must be an object.')
+    if values.get('ai', {}).get('provider') not in (None, 'codex', 'claude'):
+        raise ValueError('ai.provider must be null, codex or claude.')
+    if (language := values.get('ui', {}).get('language')) is not None and (
+            not isinstance(language, str) or not re.fullmatch(r'[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*', language)):
+        raise ValueError('ui.language must be null or a language tag.')
+    archive_age = values.get('tracker', {}).get('archive_after_days', 60)
+    if type(archive_age) is not int or archive_age < 1:
+        raise ValueError('tracker.archive_after_days must be a positive integer.')
+    daily = values.get('daily_run', {})
+    if daily.get('judge_ai') not in (None, 'codex', 'claude'):
+        raise ValueError('The daily judge AI setting must be null, codex or claude.')
+    if 'times' in daily and (not isinstance(daily['times'], list) or any(
+            not isinstance(at, str) or not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]', at)
+            for at in daily['times'])):
+        raise ValueError('daily_run.times must list times written HH:MM.')
+    if daily.get('catch_up', 'latest') != 'latest':
+        raise ValueError('daily_run.catch_up must be latest.')
+    zone = daily.get('timezone', 'local')
+    if zone != 'local':
+        try:
+            ZoneInfo(zone)
+        except (ValueError, TypeError, ZoneInfoNotFoundError):
+            raise ValueError('daily_run.timezone must be local or an IANA timezone.') from None
     hosts = values['no_automatic_read_hosts']
     label = r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
     if not isinstance(hosts, list) or any(

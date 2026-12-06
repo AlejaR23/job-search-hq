@@ -27,14 +27,16 @@ def database_backup(db, xlsx):
     return str(target)
 
 
-def move(db, preview=False):
+def move(db, preview=False, *, prefs=None):
+    prefs = prefs or freshness.preferences.resolve()
     report = {'ok': True, 'moved': 0, 'by_stage': {}, 'kept_by_stage': {},
               'jobs': [], 'backup': None}
     today = date.today()
     candidates = []
     for record in db.execute('SELECT * FROM jobs ORDER BY id').fetchall():
-        age = freshness.age_days(record['posted_on'], record['first_seen'], today)
-        if age is None or age <= freshness.ARCHIVE_DAYS:
+        age = freshness.age_days(record['posted_on'], record['first_seen'], today, prefs=prefs,
+                                 date_source=record['date_source'])
+        if age is None or age <= prefs.tracker['archive_after_days']:
             continue
         stage = record['status']
         if stage not in freshness.ARCHIVE_STAGES:
@@ -75,8 +77,10 @@ def move(db, preview=False):
     for record, age in candidates:
         values = dict(zip(headers[record['sheet']], store.decode(record['fields'])))
         posted = freshness.sheet_date(record['posted_on'])
-        first_seen = freshness.sheet_date(record['first_seen'])
-        age_from = 'Posted on' if posted and (not first_seen or posted <= first_seen) else 'First seen'
+        basis = freshness.age_date(record['posted_on'], record['first_seen'], prefs=prefs,
+                                   date_source=record['date_source'])
+        age_from = 'Posted on' if posted and posted == basis and not (
+            prefs.posting_date_first and record['date_source'] == 'first_seen') else 'First seen'
         values.update({'From sheet': record['sheet'], 'Archived on': today.isoformat(),
                        'Age days': age, 'Age from': age_from})
         archived = dict(record)
@@ -102,6 +106,7 @@ def move(db, preview=False):
 
 def archive(xlsx, apply=False):
     xlsx = Path(xlsx)
+    prefs = freshness.preferences.resolve(root=freshness.data_root())
     target = store.db_path(xlsx)
     if not target.is_file():
         return {'ok': False, 'moved': 0, 'by_stage': {}, 'kept_by_stage': {},
@@ -114,7 +119,7 @@ def archive(xlsx, apply=False):
         if apply:
             # Decide without writes before creating a backup or changing the schema.
             db.row_factory = sqlite3.Row
-            report = move(db, preview=True)
+            report = move(db, preview=True, prefs=prefs)
             if not report['moved']:
                 return report
         backup = database_backup(db, xlsx) if apply else None
@@ -129,7 +134,7 @@ def archive(xlsx, apply=False):
             working.execute('BEGIN IMMEDIATE' if apply else 'BEGIN')
             if not apply:
                 store.migrations.baseline(working)
-            report = move(working)
+            report = move(working, prefs=prefs)
         report['backup'] = backup
     finally:
         if memory is not None:

@@ -25,16 +25,11 @@ def load_component(name):
 
 boards = load_component('job_search')
 profiles = load_component('search_profile')
+preferences = load_component('user_prefs')
 settings = load_component('hq_settings')
 workable = load_component('workable_search')
 discovery = load_component('discovery_sources')
-ISO_COUNTRY_NAMES = load_component('iso_country_names').ISO_COUNTRY_NAMES
-# "Denver, CO" or "Toronto, ON" end in a US state or Canadian province code, not a country code.
-# Country codes that collide with these never confirm a place on their own.
-REGION_CODES = frozenset((
-    'AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC '
-    'ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC '
-    'AB BC MB NB NL NS NT NU ON PE QC SK YT').split())
+places = load_component('places')
 
 
 def distinct(phrases):
@@ -70,27 +65,36 @@ def place_facts(profile, job):
     location, description = job['place_text'], job['description']
     authorized = rules['authorized_countries']
     countries = [rules['home_country'], *authorized]
+    aliases = rules.get('location_aliases', {})
+    codes = {places.country(country, aliases) for country in countries} - {None}
+    names = {places.key(country) for country in countries}
+
+    def matches_country(value):
+        return places.country(value, aliases) in codes or places.key(value) in names
+
     if 'applicant_countries' in job:
-        names = job['applicant_countries']
-        allowed = {name.strip().casefold() for name in countries}
-        return ('ok' if allowed.intersection(name.casefold() for name in names) else 'check'), ', '.join(names)
+        labels = job['applicant_countries']
+        return ('ok' if any(matches_country(name) for name in labels) else 'check'), ', '.join(labels)
     if job.get('provider') == workable.SOURCE and job['remote']:
         return 'check', location
     scope = job.get('workday_country_scope')
     if scope and scope == json.dumps(sorted(profiles.workday_countries(profile))):
         return 'ok', location
-    if any(boards.phrase_matches(country, location) for country in countries):
-        return 'ok', location
-    # Every profile country is home or authorized, so a code or title match needs no sponsorship check.
-    code = location.rpartition(',')[2].strip()
-    code_country = None if code in REGION_CODES else ISO_COUNTRY_NAMES.get(code)
-    if code_country and any(country.strip().casefold() == code_country.casefold() for country in countries):
+    if job.get('location_countries'):
+        if any(matches_country(name) for name in job['location_countries']):
+            return 'ok', location
+    elif (codes.intersection(places.location_countries(location, aliases, sourced=bool(job.get('provider'))))
+          or any(places.includes(places.key(location), name) for name in names
+                 if not places.country(name, aliases))):
         return 'ok', location
     title = job.get('title', '')
-    if any(boards.phrase_matches(country, title) for country in countries):
+    if not job.get('location_countries') and (
+            codes.intersection(places.named_countries(title, aliases)) or any(
+                places.includes(places.key(title), name) for name in names if not places.country(name, aliases))):
         return 'ok', title
     sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+|[\r\n]+', description) if s.strip()]
-    refusals = ('no visa sponsorship', 'unable to sponsor', 'without sponsorship', 'must already be authorized to work')
+    refusals = ('no visa sponsorship', 'unable to sponsor', 'without sponsorship', 'must already be authorized to work',
+                'sin patrocinio de visa', 'no se ofrece patrocinio de visa', 'no ofrecemos patrocinio de visa')
     if rules['sponsorship_needed'] and not any(boards.phrase_matches(country, location) for country in authorized):
         for sentence in sentences:
             if any(boards.phrase_matches(phrase, sentence) for phrase in refusals):
@@ -101,11 +105,11 @@ def place_facts(profile, job):
                              if word not in ('remote', 'anywhere', 'distributed', 'hybrid', 'office', 'home', 'based'))
         if remaining:
             regions = [*rules['remote_regions'], *countries, 'worldwide', 'anywhere', 'global']
-            if any(boards.phrase_matches(region, remaining) for region in regions):
+            if any(places.matches_region(remaining, region, aliases) for region in regions):
                 return 'ok', location
         else:
             for sentence in [location, *sentences]:
-                if any(boards.phrase_matches(region, sentence) for region in [*rules['remote_regions'], 'worldwide', 'anywhere']):
+                if any(places.matches_region(sentence, region, aliases) for region in [*rules['remote_regions'], 'worldwide', 'anywhere']):
                     return 'ok', sentence
     return 'check', location
 
@@ -114,8 +118,13 @@ def place_facts(profile, job):
 def offers_help(description, *, check_relocation_refusals=False):
     help_phrases = ('relocation', 'relocation package', 'relocation assistance', 'relocation support',
                     'visa sponsorship', 'sponsor a visa', 'sponsor your visa', 'will sponsor',
-                    'we sponsor', 'provide visa sponsorship')
-    refusals = ('no visa sponsorship', 'unable to sponsor', 'without sponsorship')
+                    'we sponsor', 'provide visa sponsorship', 'reubicación', 'apoyo de reubicación',
+                    'paquete de reubicación', 'patrocinio de visa')
+    refusals = ('no visa sponsorship', 'unable to sponsor', 'without sponsorship',
+                'sin patrocinio de visa', 'no se ofrece patrocinio de visa', 'no ofrecemos patrocinio de visa',
+                'sin reubicación', 'no se ofrece reubicación', 'no ofrecemos reubicación',
+                'sin apoyo de reubicación', 'no se ofrece apoyo de reubicación',
+                'no ofrecemos apoyo de reubicación', 'no se ofrece paquete de reubicación')
     if check_relocation_refusals:
         refusals += ('no relocation', 'without relocation assistance', 'relocation is not offered',
                      'relocation is not available', 'relocation is not provided', 'relocation will not be provided')
@@ -128,7 +137,12 @@ def offers_help(description, *, check_relocation_refusals=False):
 def hide_unconfirmed_place(profile, place, description):
     rules = profile.get('work_rules', {})
     return (rules.get('show_unconfirmed_places') is False and place == 'check'
-            and not (rules.get('relocation_wish') and offers_help(description, check_relocation_refusals=True)))
+            and not relocation_match(profile, description))
+
+
+def relocation_match(profile, description):
+    return (profile.get('work_rules', {}).get('relocation_wish')
+            and offers_help(description, check_relocation_refusals=True))
 
 
 def rank(profile, job):
@@ -185,12 +199,14 @@ def posting_facts(profile, job, today, repeat=''):
             or job.get('date_source') not in (*profiles.PROVIDERS, workable.SOURCE)
             or posted > today.isoformat()):
         return 'The employer posting date could not be confirmed.'
-    earliest = min(posted, job['first_seen'], job.get('earliest_posted_on') or posted,
-                   job.get('workday_earliest_posted_on') or posted)
-    limit = profile['search'].get('landing_max_age_days', profiles.DEFAULTS['landing_max_age_days'])
+    prefs = preferences.resolve(profile)
+    earliest = prefs.age_date(posted, job['first_seen'], job.get('earliest_posted_on'),
+                             job.get('workday_earliest_posted_on'))
+    limit = prefs.posting_age_days('review')
     if (today - date.fromisoformat(earliest)).days > limit:
         return f'The posting is older than {limit} days.'
-    if place_facts(profile, job)[0] != 'ok':
+    place, _ = place_facts(profile, job)
+    if place != 'ok' and not (place == 'check' and relocation_match(profile, job['description'])):
         return 'The place where you can work could not be confirmed.'
     return exclusion_reason(profile, job) or KEPT_FOR_REVIEW
 
@@ -310,7 +326,8 @@ def follow_discovery(profile, today, feeds, known_keys, prior_keys, repeat_reaso
         reason = (repeat_reason(lead) or exclusion_reason(profile, lead)
                   or (EMPLOYER_COPY if key in known_keys else '')
                   or (SEARCH_COPY if key in prior_keys else '') or lead.get('fact_reason'))
-        if not reason and place_facts(profile, discovery.place_input(profile, lead))[0] != 'ok':
+        if (not reason and place_facts(profile, discovery.place_input(profile, lead))[0] != 'ok'
+                and not relocation_match(profile, lead.get('description', ''))):
             reason = discovery.PLACE_UNCONFIRMED
         if reason:
             lead['fact_reason'] = reason
@@ -336,10 +353,11 @@ def follow_discovery(profile, today, feeds, known_keys, prior_keys, repeat_reaso
                 lead['fact_reason'] = SEARCH_COPY if key in prior_keys else errors.get(key[0], discovery.NOT_CONFIRMED)
 
 
-def too_old(job, today):
-    dates = [date.fromisoformat(value) for value in
-             (job['posted_on'], job['first_seen'], job.get('workday_earliest_posted_on')) if value]
-    return bool(dates) and min(dates) < today - timedelta(days=boards.SEARCH_WINDOW_DAYS)
+def too_old(job, today, prefs=None):
+    prefs = prefs or preferences.resolve()
+    earliest = prefs.age_date(job['posted_on'], job['first_seen'], job.get('workday_earliest_posted_on'))
+    cutoff = today - timedelta(days=prefs.posting_age_days('legacy'))
+    return bool(earliest) and date.fromisoformat(earliest) < cutoff
 
 
 def order(job):
@@ -459,6 +477,7 @@ def boards_read(result):
 def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fetch=None, tracker=None,
         discovery_fetch=None, review_queries=None, review_reads=None, jobicy_pages=None, workday_titles=()):
     """Fetch and rank all candidates; return a landing set without importing it."""
+    prefs = preferences.resolve(profile)
     if isinstance(today, str):
         today = date.fromisoformat(today)
     day = today.isoformat()
@@ -525,7 +544,7 @@ def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fet
                 job = json.loads(body)
                 if not shadow and job['provider'] == 'workday':
                     cache_day = job.get('workday_details_read_on', first_seen)
-                    expired = not landed and cache_day < refresh_before and not too_old(job, today)
+                    expired = not landed and cache_day < refresh_before and not too_old(job, today, prefs)
                     known_workday_links.setdefault(job['company'], {})[job['link']] = job, expired
     updates, detail_updates, facet_updates = [], [], []
     policy = {**profiles.WORKDAY_DEFAULTS, **profile['search']}
@@ -566,7 +585,7 @@ def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fet
                                             for link, (job, expired) in known.items()},
                                detail_first=detail_first, failed_details=failed_details,
                                countries=None if worldwide else countries, saved_facets=facets, queue=queue,
-                               review=shadow, search_titles=workday_titles)
+                               review=shadow, search_titles=workday_titles, prefs=prefs)
 
                 def read(deadline, company=company, detail_match=detail_match, options=options):
                     return boards.board_rows(company, fetch, detail_match, today, run_deadline=deadline, **options)
@@ -605,7 +624,7 @@ def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fet
                                full_read=rows.full_read, elapsed_seconds=rows.elapsed_seconds,
                                skipped_rows=rows.skipped_rows, skipped_details=rows.skipped_details)
             else:
-                rows = boards.board_rows(company, retry_fetch, today=today, home_first=home_first)
+                rows = boards.board_rows(company, retry_fetch, today=today, home_first=home_first, prefs=prefs)
                 reading.update(read='complete', rows=len(rows))
                 if company['provider'] == 'lever' and len(rows) >= 500:
                     reading.update(read='partial', reason=boards.read_reason(
@@ -777,7 +796,7 @@ def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fet
                 if fresh_details:
                     job['workday_earliest_posted_on'] = min(
                         old[1]['posted_on'], old[1].get('workday_earliest_posted_on', old[1]['posted_on']))
-                elif not job['posted_on'] or old[1]['posted_on'] < job['posted_on']:
+                elif not job['posted_on'] or (not prefs.posting_date_first and old[1]['posted_on'] < job['posted_on']):
                     job['posted_on'] = old[1]['posted_on']
                     job['date_source'] = old[1]['date_source']
             if job.get('gone'):
@@ -792,7 +811,7 @@ def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fet
             ranked = None
             if exclusion_reason(profile, job):
                 counts['excluded'] += 1
-            elif too_old(job, today):
+            elif too_old(job, today, prefs):
                 counts['too_old'] += 1
             else:
                 ranked = rank(profile, job)
@@ -819,7 +838,7 @@ def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fet
         waiting = []
         for (body,) in db.execute('SELECT body FROM search_backlog WHERE profile_id=? AND landed=0', (profile['id'],)).fetchall():
             job = json.loads(body)
-            if (job['provider'] == workable.SOURCE or job.get('discovery_only') or job.get('gone') or too_old(job, today)
+            if (job['provider'] == workable.SOURCE or job.get('discovery_only') or job.get('gone') or too_old(job, today, prefs)
                     or exclusion_reason(profile, job) or repeat_reason(job) in (SKIPPED, ARCHIVED)):
                 continue
             ranked = rank(profile, job)
