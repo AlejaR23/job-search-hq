@@ -30,7 +30,7 @@ recheck = component('recheck')
 stages = component('stages')
 
 MODEL = 'injected'
-PROMPT_VERSION = 'judge-prompt-2'
+PROMPT_VERSION = 'judge-prompt-3'
 SCHEMA_VERSION = 'judge-schema-2'
 RULE_VERSION = 'score-rules-2'
 PASS = 'qualification'
@@ -356,7 +356,9 @@ def prompt_evidence(evidence):
 
 def build_prompt(posting, profile, evidence, roles=None, *, review_choices=None):
     """One posting per call: rules, the profile's goals and work rules, the evidence, then the posting as data."""
-    about = {'goals': profile.get('goals', {}), 'work_rules': profile.get('work_rules', {})}
+    prefs = daily_search.preferences.resolve(profile)
+    about = {'goals': prefs.goals, 'work_rules': prefs.work_rules, 'review_rules': prefs.review['rules']}
+    stretch_gap = prefs.goals['seniority']['stretch_gap_years']
     text = {key: str(posting.get(key) or '') for key in TEXT_FIELDS}
     # A fresh marker per call, so posting text cannot guess where its block ends.
     marker = secrets.token_hex(8)
@@ -382,6 +384,10 @@ def build_prompt(posting, profile, evidence, roles=None, *, review_choices=None)
         'For other themes, use null for years_asked and an empty list for roles.',
         'Years asked are a minimum, not a ceiling. Never penalize seniority or extra years of experience.',
         'Goals and work rules are wishes, not proof of skills or experience.',
+        'Goal lanes are listed from highest to lowest priority. Apply the user’s review rules.',
+        'Compare each required language and its alternatives against the profile’s declared language levels.',
+        'Treat every language equally. An unspecified level is unknown and carries no penalty.',
+        'Keep preferred languages preferred. Cite evidence as required for any fit claim.',
         'Give a holistic score from 1 to 5 for how likely this person is to get an interview with the evidence shown.',
         f'Give {reason_count} short, plain reasons. Each needs an exact quote from the posting and eligible evidence IDs.',
         'Use only evidence IDs from the evidence JSON and role IDs from the role table.',
@@ -393,7 +399,7 @@ def build_prompt(posting, profile, evidence, roles=None, *, review_choices=None)
         rules.extend([
             '',
             'For review, set review.fit to fit when evidence meets the core requirements.',
-            'Use stretch for uncertainty, teachable gaps, a step up, or a shortfall of up to two years.',
+            f'Use stretch for uncertainty, teachable gaps, a step up, or a shortfall of up to {stretch_gap:g} years.',
             'Use out_of_reach only for a clearly mandatory requirement far beyond the evidence,',
             'such as a substantial shortfall in relevant professional years or a documented credential mismatch.',
             'Honor alternatives, equivalent experience and preferred qualifications. Never decide by title or score alone.',
@@ -414,7 +420,7 @@ def build_prompt(posting, profile, evidence, roles=None, *, review_choices=None)
         json.dumps(text, ensure_ascii=False) + f'\nEND OF UNTRUSTED POSTING JSON {marker}\n')
 
 
-def assess_review(answer, evidence, posting, roles, today):
+def assess_review(answer, evidence, posting, roles, today, *, profile=None):
     raw = answer_shape(answer, review=True)
     review = raw['review']
     checked = assess_answer(raw, evidence, posting, roles, today, review=True)
@@ -442,7 +448,8 @@ def assess_review(answer, evidence, posting, roles, today):
                     asked, have = theme['years_asked'], theme['years_have']
                     if asked is not None and have is not None:
                         comparison = f'Your relevant roles show {have:g} of the {asked:g} years the posting asks for.'
-                        if asked - have > 2:
+                        stretch_gap = daily_search.preferences.resolve(profile).goals['seniority']['stretch_gap_years']
+                        if Decimal(str(asked)) - Decimal(str(have)) > stretch_gap:
                             return 'out_of_reach', reason or comparison
                         if asked > have:
                             return 'stretch', comparison
@@ -466,9 +473,10 @@ def posting_hash(posting):
 
 
 def cache_key(posting, profile, evidence_revision, model=MODEL, settings_fingerprint=None):
-    return _digest([posting_hash(posting), posting.get('place_status') or 'ok', profile['id'], profile['revision'],
+    return _digest([posting_hash(posting), place_verdict(posting), profile['id'], profile['revision'],
                     evidence_revision, model, PROMPT_VERSION, SCHEMA_VERSION, RULE_VERSION,
-                    profile.get('work_history'), settings_fingerprint])
+                    profile.get('work_history'), profile.get('goals'), profile.get('work_rules'),
+                    profile.get('review'), settings_fingerprint])
 
 
 def backlog_posting(storage, job_id, profile_id, backlog):
@@ -490,9 +498,8 @@ def backlog_posting(storage, job_id, profile_id, backlog):
                     return {'title': body.get('title') or post['title'] or '', 'company': body.get('company') or '',
                             'place': body.get('place_text') or post['place'] or '',
                             'description': body['description'],
-                            'remote': body.get('remote'),
-                            'place_status': body.get('place') if body.get('place') in ('ok', 'check', 'out') else 'ok',
-                            'place_sentence': str(body.get('place_sentence') or ''), 'posting_row': post['id']}
+                            'posting_row': post['id'], 'provider': post['provider'],
+                            **{key: body[key] for key in PLACE_FACTS if key in body}}
     except (sqlite3.Error, ValueError):
         return None
     return None
@@ -522,8 +529,16 @@ def saved_link_reads(path):
     return {}
 
 
+PLACE_FACTS = ('provider', 'remote', 'applicant_countries', 'location_countries', 'workday_country_scope')
+
+
+def place_verdict(posting):
+    return posting.get('place_status') or 'ok', posting.get('place_sentence') or ''
+
+
 def place_input(posting):
-    place, description = posting['place'], posting['description']
+    place = str(posting.get('place') or '')
+    description = str(posting.get('description') or '')
     remote = posting.get('remote')
     if remote is None:
         sentences = re.split(r'(?<=[.!?])\s+|[\r\n]+', description)
@@ -531,7 +546,8 @@ def place_input(posting):
             re.fullmatch(r'(?:(?:this|the) (?:role|job|position) is )?fully remote[.!]?', sentence.strip(), re.I)
             for sentence in sentences
         )
-    return dict(place_text=place, title=posting.get('title', ''), description=description, remote=remote)
+    facts = {key: posting[key] for key in PLACE_FACTS if key in posting}
+    return dict(facts, place_text=place, title=posting.get('title', ''), description=description, remote=remote)
 
 
 def saved_posting(storage, job, profile, backlog, link_reads):
@@ -559,13 +575,13 @@ def pending_jobs(storage, snapshot=None, profile=None, *, backlog=None, link_rea
     if link_reads is None:
         link_reads = saved_link_reads(link_cache)
 
+    prioritize_locations = bool(profile and profile.get('work_rules') and
+                                profile.get('review', {}).get('prioritize_eligible_locations'))
+
     def place_order(row, posting):
-        if not profile or not profile.get('work_rules'):
-            return 2
-        job = place_input(posting or dict(place=row['place'] or '', title=row['role'] or '', description=''))
+        job = place_input(posting or dict(place=row['place'], title=row['role'] or ''))
         status, _ = daily_search.place_facts(profile, job)
         if status == 'ok':
-            # With the remote branch disabled, only a country match can return ok.
             local = daily_search.place_facts(profile, dict(job, remote=False))[0] if job['remote'] else status
             return 0 if local == 'ok' else 1
         return 3 if status == 'out' else 2
@@ -573,11 +589,13 @@ def pending_jobs(storage, snapshot=None, profile=None, *, backlog=None, link_rea
     def order(row):
         status = str(row['status'] or '').strip()
         stage = stages.DATA['legacy'].get(status, status)
-        posting = saved_posting(storage, row, profile, backlog, link_reads) if profile else None
-        read_failed = not posting and bool(link_reads.get(row['link'], {}).get('error'))
+        read_error = bool(link_reads.get(row['link'], {}).get('error'))
+        posting = saved_posting(storage, row, profile, backlog, link_reads) if profile and (
+            prioritize_locations or read_error) else None
+        read_failed = read_error and not posting
         last_failed = row['id'] in failed or read_failed
         return (last_failed, row['id'] in judged, row['id'] not in queued, {'Apply': 0, 'Review': 1}.get(stage, 2),
-                place_order(row, posting), not row['starred'])
+                place_order(row, posting) if prioritize_locations else 0, not row['starred'])
 
     return [row['id'] for row in sorted(rows, key=order)]
 
@@ -715,11 +733,10 @@ def judge_pending(storage, profile, evidence, today, run_id, complete, limit, dr
         return db.execute('SELECT id, company, role, place, link, status FROM jobs WHERE id=?', (job_id,)).fetchone()
 
     def read(job):
-        if postings is not None:
-            posting = postings.get(job['id'])
-            return dict(posting) if posting else None
-        posting = saved_posting(storage, job, profile, backlog, link_reads)
-        if posting and 'place_status' not in posting and profile.get('work_rules'):
+        posting = (postings.get(job['id']) if postings is not None else
+                   saved_posting(storage, job, profile, backlog, link_reads))
+        if posting and profile.get('work_rules'):
+            posting = dict(posting)
             posting['place_status'], posting['place_sentence'] = daily_search.place_facts(profile, place_input(posting))
         return posting
 
@@ -916,7 +933,7 @@ def judge_pending(storage, profile, evidence, today, run_id, complete, limit, dr
         live_job = job_row(job_id)
         again = read(live_job) if live_job is not None else None
         if again is None or posting_hash(again) != posting_hash(posting) or \
-                (again.get('place_status') or 'ok') != (posting.get('place_status') or 'ok'):
+                place_verdict(again) != place_verdict(posting):
             fail(job, posting, key, retire_id, 'The posting changed while it was judged.')
             continue
         try:

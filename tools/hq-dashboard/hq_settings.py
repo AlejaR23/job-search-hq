@@ -9,6 +9,8 @@ import importlib.util
 
 
 SEARCH_KEYS_FILE = 'work/search-keys.json'
+DEFAULT_WANT_WEIGHT = 0
+DEFAULT_STRETCH_GAP_YEARS = 2
 SEARCH_KEY_FIELDS = {
     'web_search': ('key',),
     'adzuna': ('id', 'key'),

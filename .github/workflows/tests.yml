@@ -14,6 +14,8 @@ jobs:
       - run: pip install playwright
       - run: python -m playwright install webkit
       - run: python tools/hq-dashboard/port_tracker.py --backend pc
+      - run: python -I tools/hq-dashboard/test_s9_lead_policy.py
+      - run: python -I tools/tracker/test_s9_judge.py
       - run: python -I tools/hq-dashboard/test_ai_tasks.py
       - run: python -I tools/hq-dashboard/test_cv_onepage.py
       - run: python -I tools/hq-dashboard/test_pc_server.py

@@ -170,6 +170,11 @@ class Lead:
     work_model: str = "Unknown"
     verify_action: str = "Check the exact source, eligibility and requirement clauses"
     verify_state: object = None  # persist the returned Assessment.verify_state
+    want_weight: object = hq_settings.DEFAULT_WANT_WEIGHT
+    stretch_gap_years: int = hq_settings.DEFAULT_STRETCH_GAP_YEARS
+    language_adjudication_pending: bool = False
+    legacy_english_soft_flag: bool = False
+    dream_priority_at_zero_weight: bool = False
 
     def __post_init__(self):
         for name in ("key", "employer"):
@@ -201,6 +206,10 @@ class Lead:
             raise ValueError("Unknown Want label")
         if self.want and (not isinstance(self.want_actor, str) or not self.want_actor.strip() or self.want_at is None):
             raise ValueError("Explicit Want needs actor and timezone-aware time")
+        if not 0 <= exact(self.want_weight) <= 1:
+            raise ValueError("Want weight must be 0..1")
+        if type(self.stretch_gap_years) is not int or self.stretch_gap_years < 0:
+            raise ValueError("Stretch gap must be a nonnegative whole number")
         for value in (self.work, self.growth):
             if value is not None and not 0 <= exact(value) <= 5:
                 raise ValueError("Direction inputs must be 0..5")
@@ -258,11 +267,12 @@ def years_rule(lead):
         if lead.relevant_years is None or not lead.legal_conflict_confirmed:
             return "UNKNOWN", gap, Fraction(0), reason + "; confirm exact tenure against the legal minimum"
         return "HARD", gap, Fraction(0), reason + "; confirmed legal or contractual minimum"
-    mismatch = gap >= 5 or (gap > 2 and lead.title_seniority)
+    beyond_stretch = gap > lead.stretch_gap_years
+    mismatch = beyond_stretch and (gap >= 5 or lead.title_seniority)
     if mismatch and not lead.equivalent_experience_accepted:
         return "SENIORITY MISMATCH", gap, Fraction(0), reason
     # Accepted equivalents remove the mismatch veto, not the gap or packet gates.
-    if gap > 2:
+    if beyond_stretch:
         return "HEAVY", gap, HEAVY_YEARS_PENALTY, reason
     return "TEACHABLE", gap, TEACHABLE_YEARS_PENALTY, reason
 
@@ -275,12 +285,45 @@ def compute_c(lead):
                 for g in core), Fraction(0)) / len(core)
 
 
-def english_flag(lead):
-    # Force is independently adjudicated: text matching alone cannot decide
-    # whether a mixed/negated/preferred clause establishes a requirement.
-    triggers = r"\b(?:C[12]|near[ -]native|native|fluent|fluency)\b|excellent\s+(?:written|verbal)\b"
-    return int(lead.english_force == "required" and
-               bool(re.search(triggers, lead.english_clause, re.IGNORECASE)))
+LANGUAGE_LEVELS = {name: index for index, name in enumerate(
+    ('A1', 'A2', 'B1', 'B2', 'C1', 'C2', 'NATIVE'))}
+LANGUAGE_LEVELS.update(FLUENT=LANGUAGE_LEVELS['C1'], **{
+    'NEAR-NATIVE': LANGUAGE_LEVELS['C2'], 'NEAR NATIVE': LANGUAGE_LEVELS['C2']})
+
+LEGACY_ENGLISH_TRIGGER = re.compile(
+    r"\b(?:C[12]|near[ -]native|native|fluent|fluency)\b|excellent\s+(?:written|verbal)\b",
+    re.IGNORECASE)
+
+
+def legacy_english_flag(lead):
+    return int(lead.legacy_english_soft_flag and lead.english_force == "required" and
+               bool(LEGACY_ENGLISH_TRIGGER.search(lead.english_clause)))
+
+
+def language_conflicts(clauses, languages):
+    """Return exact mandatory clauses whose every alternative has a known gap."""
+    levels = {}
+    for language in languages:
+        code = language['code'].strip().lower()
+        level = LANGUAGE_LEVELS.get(language['level'].strip().upper())
+        if code and level is not None:
+            levels[code] = max(level, levels.get(code, level))
+    conflicts = []
+    for clause in clauses:
+        options = clause['options']
+        if clause['force'] != 'required' or not clause['clause'].strip() or not options:
+            continue
+        gaps = []
+        for option in options:
+            code = option['code'].strip().lower()
+            minimum = LANGUAGE_LEVELS.get((option['level'] or '').strip().upper())
+            actual = levels.get(code)
+            if actual is None or minimum is None or actual >= minimum:
+                break
+            gaps.append(f"{code} is below {option['level'].strip().upper()}")
+        else:
+            conflicts.append(f"“{clause['clause']}” ({', '.join(gaps)})")
+    return tuple(conflicts)
 
 
 def compute_a(lead):
@@ -289,8 +332,8 @@ def compute_a(lead):
     if c is None:
         return None, None
     raw = 2 + 3 * c
-    return raw, max(Fraction(0), min(Fraction(5), raw - Fraction(english_flag(lead), 4)
-                                   - years_rule(lead)[2]))
+    return raw, max(Fraction(0), min(Fraction(5), raw - years_rule(lead)[2]
+                                   - Fraction(legacy_english_flag(lead), 4)))
 
 
 def compute_d(lead):
@@ -308,6 +351,11 @@ def want_label(lead):
     return lead.want or "Not set"
 
 
+def prefers_dream(lead, want_weight=None):
+    weight = lead.want_weight if want_weight is None else want_weight
+    return lead.want == "Dream" and (lead.dream_priority_at_zero_weight or exact(weight) > 0)
+
+
 def compute_u(lead, now):
     aware(now, "now")
     u = Fraction(5, 2)
@@ -323,8 +371,8 @@ def compute_u(lead, now):
     return max(u, Fraction(3)) if lead.imminent_filling_verified else u
 
 
-def compute_q(lead, now, want_weight=Fraction(1, 10)):
-    w = exact(want_weight)
+def compute_q(lead, now, want_weight=None):
+    w = exact(lead.want_weight if want_weight is None else want_weight)
     if not 0 <= w <= 1:
         raise ValueError("Want weight must be 0..1")
     a, d = compute_a(lead)[1], compute_d(lead)
@@ -363,6 +411,7 @@ def assess(lead, now):
     aware(now, "now")
     source_fresh = fresh(lead, now)
     c, a = compute_c(lead), compute_a(lead)[1]
+    dream = prefers_dream(lead)
     years_class, _, _, years_reason = years_rule(lead)
     holds = list(lead.preparation_holds)
     if not lead.packet_assessed:
@@ -373,8 +422,8 @@ def assess(lead, now):
         holds.append("preparation clearance pending")
     if lead.adjudication_pending:
         holds.append("requirement adjudication pending")
-    if lead.english_adjudication_pending:
-        holds.append("English clause adjudication pending")
+    if lead.language_adjudication_pending or lead.english_adjudication_pending:
+        holds.append("Language clause adjudication pending")
     if lead.hard_blockers or years_class == "HARD":
         lane, reason = "Archive", "Confirmed restriction: " + "; ".join(
             lead.hard_blockers + ((years_reason,) if years_class == "HARD" else ()))
@@ -389,9 +438,9 @@ def assess(lead, now):
         lane, reason = "Verify", "Resolve source freshness, availability, eligibility or requirements"
     elif years_class == "HEAVY":
         high_direction = compute_d(lead) is not None and compute_d(lead) >= HIGH_DIRECTION
-        allowed = ((lead.want == "Dream" and c >= Fraction(1, 2)) or
+        allowed = ((dream and c >= Fraction(1, 2)) or
                    (high_direction and c >= Fraction(1, 2) and a >= Fraction(13, 4)) or
-                   ((lead.want == "Dream" or high_direction) and lead.adjudication_pending
+                   ((dream or high_direction) and lead.adjudication_pending
                     and lead.plausible_half_coverage))
         lane, reason = ("Stretch" if allowed else "Monitor"), years_reason
         if holds:
@@ -400,10 +449,10 @@ def assess(lead, now):
         supported = ((c >= Fraction(1, 2) and a >= Fraction(13, 4)) or
                      (lead.adjudication_pending and lead.plausible_half_coverage))
         # A packet-cleared Dream would pass Ready after this check, even at A3.
-        dream_ready = not holds and lead.want == "Dream" and c >= Fraction(1, 2)
+        dream_ready = not holds and dream and c >= Fraction(1, 2)
         lane = "Stretch" if supported or dream_ready else "Monitor"
         reason = "Owner-hold check pending" + ("; low supported coverage" if lane == "Monitor" else "")
-    elif not holds and c >= Fraction(1, 2) and (a >= 4 or lead.want == "Dream"):
+    elif not holds and c >= Fraction(1, 2) and (a >= 4 or dream):
         lane, reason = "Ready", "Shared checks passed; honest application can go now; tailoring optional"
     elif (c >= Fraction(1, 2) and a >= Fraction(13, 4)) or (lead.adjudication_pending and lead.plausible_half_coverage):
         lane, reason = "Stretch", "Prepare/review: " + ("; ".join(holds) or "teachable coverage gaps")
@@ -433,8 +482,9 @@ def assess(lead, now):
                       clean(action), state.due_at if state else None, state)
 
 
-def order_key(item, now, want_weight=Fraction(1, 10), dream_band=True):
+def order_key(item, now, want_weight=None, dream_band=True):
     lead = item.lead
+    dream = prefers_dream(lead, want_weight)
     q, d, a = compute_q(lead, now, want_weight), compute_d(lead), compute_a(lead)[1]
     epoch = datetime(1, 1, 1, tzinfo=timezone.utc)
     def temporal(value, newest=False):
@@ -446,15 +496,15 @@ def order_key(item, now, want_weight=Fraction(1, 10), dream_band=True):
     discovery = temporal(lead.discovered_at if not lead.seen else None)
     checked = temporal(lead.source_checked_at, newest=True)
     return ((0 if item.strip else 1),
-            (0 if item.strip and lead.want == "Dream" else 1),
+            (0 if item.strip and dream else 1),
             {"Ready": 0, "Stretch": 1, "Verify": 2, "Monitor": 3, "Archive": 4}[item.lane],
-            0 if dream_band and item.lane == "Ready" and lead.want == "Dream" else 1,
+            0 if dream_band and item.lane == "Ready" and dream else 1,
             q is None, -q if q is not None else Fraction(0),
             -d if d is not None else Fraction(0), -a if a is not None else Fraction(0),
             deadline, effort, discovery, checked, lead.key)
 
 
-def ordered(leads, now, want_weight=Fraction(1, 10), dream_band=True):
+def ordered(leads, now, want_weight=None, dream_band=True):
     """One record per canonical key; applied alias wins, conflicts need Verify.
 
     Conflicting aliases retain a deterministic record with an adjudication hold,
@@ -465,6 +515,8 @@ def ordered(leads, now, want_weight=Fraction(1, 10), dream_band=True):
         raise ValueError("dream_band must be a real boolean")
     canonical = {}
     for lead in leads:
+        if want_weight is not None:
+            lead = replace(lead, want_weight=want_weight)
         previous = canonical.get(lead.key)
         if previous is None or (lead.applied and not previous.applied):
             canonical[lead.key] = lead
@@ -543,7 +595,7 @@ def exposure_counts(exposures, now):
     return counts
 
 
-def daily_five(leads, now, exposures=(), want_weight=Fraction(1, 10)):
+def daily_five(leads, now, exposures=(), want_weight=None):
     """Reserve ordinary Ready first; caps defer exposure, never lane or score.
 
     Dual Dream/Safe-bet roles fill the ordinary reservation once and do not
@@ -568,7 +620,7 @@ def daily_five(leads, now, exposures=(), want_weight=Fraction(1, 10)):
             reasons.append("Employer has two exposures in rolling seven days")
         if lead.source_type in ("placement", "provisional-placement") and placements >= 2:
             reasons.append("Two-placement daily cap")
-        dream = lead.want == "Dream" and "Safe bet" not in item.tags
+        dream = prefers_dream(lead) and "Safe bet" not in item.tags
         if dream and dreams >= 2:
             reasons.append("Two Dream-band daily cap")
         return tuple(reasons)
@@ -582,7 +634,7 @@ def daily_five(leads, now, exposures=(), want_weight=Fraction(1, 10)):
         keys.add(lead.key)
         employers.add(employer_key(lead))
         placements += int(lead.source_type in ("placement", "provisional-placement"))
-        dreams += int(lead.want == "Dream" and "Safe bet" not in item.tags)
+        dreams += int(prefers_dream(lead) and "Safe bet" not in item.tags)
         return True
 
     ordinary = sorted((i for i in candidates if "Safe bet" in i.tags),
@@ -604,7 +656,7 @@ def daily_five(leads, now, exposures=(), want_weight=Fraction(1, 10)):
     chosen.sort(key=lambda i: (not urgent(i, now), order_key(i, now, want_weight)))
     deferred = tuple(i for i in candidates if i.lead.key not in keys)
     deferrals = tuple(Deferral(i, failures(i)) for i in deferred)
-    active = sum(i.lead.want == "Dream" and not i.strip and i.lane != "Archive"
+    active = sum(prefers_dream(i.lead) and not i.strip and i.lane != "Archive"
                  and not i.lead.owner_hold for i in items)
     shortfall = (Shortfall(5, len(chosen),
                           tuple(reason for d in deferrals for reason in d.reasons) or
@@ -622,7 +674,7 @@ class WeeklyAdvice:
     shortfall: object = None
 
 
-def weekly_advice(leads, now, exposures=(), want_weight=Fraction(1, 10)):
+def weekly_advice(leads, now, exposures=(), want_weight=None):
     """Full eligible pool, independent of daily truncation/reservations/Dream cap.
 
     Advice retains one employer per list, two placements per list and at most
@@ -648,7 +700,7 @@ def weekly_advice(leads, now, exposures=(), want_weight=Fraction(1, 10)):
             reasons.append("Two-placement weekly advice cap")
         return tuple(reasons)
 
-    for predicate, limit in ((lambda i: "Dream" in i.tags, 1),
+    for predicate, limit in ((lambda i: "Dream" in i.tags and prefers_dream(i.lead), 1),
                              (lambda i: "Safe bet" in i.tags, 2),
                              (lambda i: i.lane == "Ready", 3),
                              (lambda i: i.lane == "Stretch", 3)):

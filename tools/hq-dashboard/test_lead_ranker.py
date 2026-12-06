@@ -49,6 +49,7 @@ Requirement = api["Requirement"]
 Exposure = api["Exposure"]
 F = Fraction
 NOW = datetime(2026, 11, 7, 12, tzinfo=timezone.utc)
+PROFILE = runpy.run_path(str(Path(__file__).with_name('lead_policy_fixtures.py')))['legacy_ranking_profile']()
 
 
 def groups(names, ratings):
@@ -70,7 +71,11 @@ def fictional_lead(key="fictional", ratings="SSSSPT", work="2", growth="2", **ch
                   source_open=True, source_checked_at=NOW, eligibility_clear=True,
                   requirements_complete=True, packet_assessed=True,
                   base_cv_version="fictional-base-business-v1", cv_keyword_passed=True,
-                  preparation_clear=True, discovered_at=NOW - timedelta(days=1))
+                  preparation_clear=True, discovered_at=NOW - timedelta(days=1),
+                  want_weight=F(str(PROFILE['recommendations']['want_weight'])),
+                  dream_priority_at_zero_weight=PROFILE['recommendations']['dream_priority_at_zero_weight'],
+                  legacy_english_soft_flag=PROFILE['work_rules']['legacy_english_soft_flag'],
+                  stretch_gap_years=PROFILE['goals']['seniority']['stretch_gap_years'])
     fields.update(changes)
     return Lead(**fields)
 
@@ -194,8 +199,8 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(api["assess"](pavago, NOW).lane, "Stretch")
         self.assertEqual(api["assess"](replace(pavago, eligibility_clear=False), NOW).lane, "Verify")
         for force in ("negated", "preferred", "none", "unknown"):
-            self.assertEqual(api["english_flag"](replace(pavago, english_force=force)), 0)
-        self.assertEqual(api["english_flag"](replace(pavago, english_force="required")), 1)
+            self.assertEqual(api["legacy_english_flag"](replace(pavago, english_force=force)), 0)
+        self.assertEqual(api["legacy_english_flag"](replace(pavago, english_force="required")), 1)
 
     def test_benchmark_primary_excludes_applied_and_weekly_prepares(self):
         # Fictional post-application snapshot; no live tracker read.

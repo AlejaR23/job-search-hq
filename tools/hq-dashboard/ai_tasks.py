@@ -604,11 +604,11 @@ def schema(kind):
     return {'type':'object','properties':fields,'required':list(fields),'additionalProperties':False}
 
 
-def prompt_for(kind, posting, bank, sentiment='', without=False):
+def prompt_for(kind, posting, bank, sentiment='', without=False, *, profile=None):
     # Private fit/Want/packet metadata never leaves the caller, including drafting steps.
     entries=cv_evidence(posting,bank) if kind=='cv' else bank['entries']
     posting={k:posting[k] for k in ('company','role','link','text') if k in posting}
-    instruction=('Analyze only. Do not write a CV or letter. '+policy.SCORING_PROMPT+' Transcribe attached posting images faithfully into posting_text. '
+    instruction=('Analyze only. Do not write a CV or letter. '+policy.scoring_prompt(profile)+'\nTranscribe attached posting images faithfully into posting_text. '
                  'Report source IDs per requirement, gaps honestly, and no assumed qualifications. '
                  'In each match, evidence is only eligible E-### IDs from the bank separated by commas, or an empty string when nothing supports it: never other words such as None or Unknown.') if kind=='analyze' else (
                  'Write one ATS-friendly one-page English CV: at most 520 words, at most 3 bullets for each of the two most recent roles and 2 for older roles. A recruiter spends under a minute on it. '
@@ -882,7 +882,9 @@ class Tasks:
                     elif len(posting.get('text',''))<200:
                         link_note='failed'
                 folder=self.folder/key
-                out=self.runner(prompt_for(kind,posting,bank,p.get('sentiment',''),p.get('withoutSentiment',False)),kind,folder,[folder/name for name in p.get('images',[])])
+                profile = policy.profile_at(ROOT) if kind == 'analyze' else None
+                out=self.runner(prompt_for(kind,posting,bank,p.get('sentiment',''),p.get('withoutSentiment',False),
+                                           profile=profile),kind,folder,[folder/name for name in p.get('images',[])])
                 if not isinstance(out,dict):raise ValueError('Invalid answer.')
                 if kind=='analyze':
                     if not out.get('is_job_posting') or not out.get('readable'):
@@ -907,8 +909,12 @@ class Tasks:
                     fit={k:out.get(k) for k in ('summary','location_ok','matches','gaps','flags','analysis')}
                     identity=record['link'] or key
                     wants=policy.read_wants(ROOT/'work'/'lead-wants.json')
-                    fit.update(policy.rank_result(out, identity, record['company'] or 'Unknown employer',
-                                                  want=wants.get(identity), review_only=True))
+                    assessment = policy.rank_result(out, identity, record['company'] or 'Unknown employer',
+                                                    want=wants.get(identity), review_only=True, profile=profile,
+                                                    posting_text=text)
+                    fit['flags'].extend('Language gap for ' + conflict
+                                        for conflict in assessment.pop('language_conflicts', []))
+                    fit.update(assessment)
                     if link_note=='failed':fit['flags']=list(fit.get('flags') or [])+['HQ could not read the posting link, so this review used only the text or photos you gave.']
                     record.update(text=text[:40000],jobId=posting.get('jobId',''),source='photo' if p.get('images') else 'link' if link_note=='link' else 'text',fit=fit,reviewed=False,review=None,status='draft',createdAt=now())
                     if closure_reason:
