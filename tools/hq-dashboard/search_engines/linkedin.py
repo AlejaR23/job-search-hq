@@ -2,11 +2,17 @@
 from email import policy
 from email.parser import BytesParser
 from html import unescape
+from importlib.util import module_from_spec, spec_from_file_location
 import mailbox
 from pathlib import Path
 import re
 
-LABEL, PACE, CAP, TIMEOUT = 'LinkedIn job alerts', 0, 100, 5
+_spec = spec_from_file_location('source_preferences', Path(__file__).resolve().parents[1] / 'user_prefs.py')
+_preferences = module_from_spec(_spec)
+_spec.loader.exec_module(_preferences)
+
+LABEL = 'LinkedIn job alerts'
+PACE, CAP, TIMEOUT = _preferences.TRANSPORT['linkedin']
 LINK = re.compile(r'https://(?:www\.)?linkedin\.com/jobs/view/(?:([a-z0-9-]+)-)?(\d+)', re.I)
 DETAIL = re.compile(r'(?im)^\s*(?:Job title|Title)\s*:\s*([^\r\n]+)|^\s*Company\s*:\s*([^\r\n]+)')
 

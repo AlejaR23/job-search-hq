@@ -1,7 +1,7 @@
 ﻿"""Jooble search leads."""
 from urllib.parse import quote
 
-LABEL, PACE, CAP, TIMEOUT = 'Jooble', 1, 12, 10
+LABEL = 'Jooble'
 
 
 def enabled(settings):

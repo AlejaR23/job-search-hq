@@ -99,16 +99,17 @@ def jobicy_geo(profile, payload, countries, places=None):
         if isinstance(name, str) and isinstance(slug, str) and re.fullmatch(r'[a-z0-9-]{1,80}', slug):
             supported.append((name, slug))
     aliases = profile['work_rules'].get('location_aliases', {})
+    matches = {}
     for name in [*profile['work_rules']['remote_regions'], *countries]:
         for label, slug in supported:
             if slug == 'anywhere':
                 continue
             if region_matches(name, label) or region_matches(name, slug):
-                return slug
-            if places and (places.region(name, aliases) == places.region(label, aliases)
-                           or places.country(name, aliases) == (places.country(label, aliases) or '')):
-                return slug
-    return ''
+                matches[slug] = None
+            elif places and (places.region(name, aliases) == places.region(label, aliases)
+                             or places.country(name, aliases) == (places.country(label, aliases) or '')):
+                matches[slug] = None
+    return ','.join(matches)
 
 
 def lead_from_row(source, raw, boards):
@@ -142,7 +143,8 @@ def lead_from_row(source, raw, boards):
     return lead
 
 
-def read(source, profile, queries, countries, boards, fetch, backlog_connect, *, shadow=False, jobicy_pages=None):
+def read(source, profile, queries, countries, boards, fetch, backlog_connect, *, shadow=False, jobicy_pages=None,
+         prefs=None, day=None, market_turn=None):
     label = LABELS[source]
     reading = dict(provider=source, board=f"{label} ({profile['id']})", read='complete', reason='',
                    rows=0, kept=0, hidden={}, seen=[], search_only=True)
@@ -153,7 +155,8 @@ def read(source, profile, queries, countries, boards, fetch, backlog_connect, *,
     if is_jobicy and not replay and not reserve_jobicy(backlog_connect):
         reading.update(read='skipped', reason='Jobicy was already read within the past hour.')
         return {}, {}, reading
-    budget = Budget(3 if is_jobicy else 12, 2)
+    preferences = boards.load_component('user_prefs')
+    budget = Budget(*preferences.DISCOVERY_BUDGETS[source])
     found, runs = {}, {}
     read_page = False
 
@@ -204,14 +207,20 @@ def read(source, profile, queries, countries, boards, fetch, backlog_connect, *,
         scope = dict(count=50, **({'geo': geo} if geo else {}))
         queue = deque([(geo or 'All locations', '', scope)])
     else:
-        queue = deque((query, 1, dict(q=query, country=country))
-                      for query in queries for country in countries)
-    cursors = set()
+        prefs = prefs or preferences.resolve(profile)
+        requests = [dict(words=query, place=country) for query in queries for country in countries]
+        if day is not None:
+            requests = prefs.rotate_queries(requests, day, turn=market_turn)
+        queue = deque((row['words'], 1, dict(q=row['words'], country=prefs.country_code(row['place']) or row['place']))
+                      for row in requests)
+    cursors, seen_markets, market_errors = set(), set(), []
     while queue and budget.remaining:
         query, page, scope = queue.popleft()
         run = runs.setdefault(query, dict(total=None, reason=reading['reason'] if is_jobicy else '', posting_ids=[]))
         params = dict(scope, page=page) if not is_jobicy else dict(scope, **({'cursor': page} if page else {}))
         url = (JOBICY if is_jobicy else HIMALAYAS) + '?' + urlencode(params)
+        if not is_jobicy:
+            seen_markets.add(scope['country'])
         try:
             payload = request(url)
             rows = payload.get('jobs') if isinstance(payload, dict) and payload.get('success') is not False else None
@@ -258,8 +267,19 @@ def read(source, profile, queries, countries, boards, fetch, backlog_connect, *,
         except LimitReached:
             break
         except (OSError, ValueError, boards.HTTPException, RecursionError) as error:
-            if problem(error, run) in (403, 429):
+            status = problem(error, run)
+            if not is_jobicy:
+                run['reason'] = reading['reason'] = f"{scope['country']}: {reading['reason']}"
+                market_errors.append(run['reason'])
+            if status == 403 and not is_jobicy:
+                queue = deque(entry for entry in queue if entry[2]['country'] != scope['country'])
+            elif status in (403, 429):
                 break
+    if not is_jobicy:
+        market_errors.extend(f"Skipped {place} because the {label} request budget was reached."
+                             for place in dict.fromkeys(scope['country'] for _, _, scope in queue)
+                             if place not in seen_markets)
+        reading['reason'] = ' '.join(dict.fromkeys(market_errors))
     reading['rows'] = len(found)
     if reading['reason']:
         reading['read'] = 'partial' if read_page else 'failed'
@@ -310,7 +330,8 @@ def employer_job(result):
     return dict(provider=result['provider'], company=result['company'], posting_id=result['posting_id'],
                 title=result['role'], place_text=result['location'], remote=result['remote'],
                 posted_on=result['postedOn'], date_source=result['dateSource'],
-                link=result['link'], description=result['description'])
+                link=result['link'], description=result['description'],
+                **({'work_mode': result['work_mode']} if result.get('work_mode') else {}))
 
 
 def confirm(profile, today, groups, boards, workable, fetch, fetch_workable, backlog_connect, job_key):
@@ -320,6 +341,9 @@ def confirm(profile, today, groups, boards, workable, fetch, fetch_workable, bac
     owner = profile['id']
     day = today.isoformat()
     cutoff = (today - timedelta(days=14)).isoformat()
+    prefs = boards.load_component('user_prefs').resolve(profile)
+    markets = list(dict.fromkeys(prefs.profile_countries()))
+    negative_suffix = '|' + ','.join(sorted({prefs.market_key(place) for place in markets}))
     with backlog_connect() as db, db:
         db.execute('''CREATE TABLE IF NOT EXISTS discovery_boards (
             profile_id TEXT NOT NULL, company TEXT NOT NULL, checked_on TEXT NOT NULL, board TEXT NOT NULL,
@@ -343,6 +367,8 @@ def confirm(profile, today, groups, boards, workable, fetch, fetch_workable, bac
         try:
             return read(method, url)
         except HTTPError as error:
+            if error.code == 403 and url.partition('?')[0] == workable.ORIGIN + '/jobs.md':
+                raise
             if error.code in (403, 429):
                 failure = boards.board_failure(error)
                 refused_hosts[host] = failure
@@ -354,18 +380,19 @@ def confirm(profile, today, groups, boards, workable, fetch, fetch_workable, bac
                   if fetch_workable is None else fetch_workable)
     read_text = partial(request, partial(text_fetch, deadline=budget.deadline))
 
-    prefs = boards.load_component('user_prefs').resolve(profile)
-
-    def look_workable(company, titles):
+    def look_workable(company, titles, place):
         query = urlencode(dict(query=company, day_range=prefs.posting_age_days('review'),
-                               location=profile['work_rules']['home_country'].strip()))
+                               location=place))
         markup = read_text('GET', f'{workable.ORIGIN}/jobs.md?{query}')
         name = job_key(company, '')[0]
-        candidates = {}
+        candidates, matches = {}, []
+        has_company = False
         for job in workable.listing_rows(markup, workable.listing_total(markup), boards):
             company_key, title_key = job_key(job['company'], job['title'])
-            if company_key == name and title_key in titles:
-                candidates.setdefault(title_key, []).append(job)
+            if company_key == name:
+                has_company = True
+                if title_key in titles:
+                    candidates.setdefault(title_key, []).append(job)
         for title_key in titles:
             for job in candidates.get(title_key, []):
                 try:
@@ -380,8 +407,8 @@ def confirm(profile, today, groups, boards, workable, fetch, fetch_workable, bac
                 workable.posting_data(detail, job, today, boards)
                 if (job['open'] is True and job_key('', job['title'])[1] == title_key
                         and confirms_company(job, job['description'], company, boards, job_key)):
-                    yield (name, title_key), dict(job, company=job['company'] or company)
-                    break
+                    matches.append(((name, title_key), dict(job, company=job['company'] or company)))
+        return matches, has_company
 
     def look(board, company, titles, proven):
         rows = boards.board_rows(board, read_board, today=today)
@@ -408,11 +435,13 @@ def confirm(profile, today, groups, boards, workable, fetch, fetch_workable, bac
                 proven = proven or bool(label) or boards.phrase_matches(company, result['description'])
             key = job_key(company, result['role'])
             if key[1] in titles:
-                found.setdefault(key, dict(employer_job(result), open=True))
+                found.setdefault(key, []).append(dict(employer_job(result), open=True))
         return proven, found if proven else {}
 
     companies = 0
     for name, leads in groups.items():
+        if name + negative_suffix in remembered and name not in remembered:
+            continue
         cached, checked, stored = remembered.get(name, (None, None, None))
         if cached == NO_BOARD:
             continue
@@ -424,7 +453,7 @@ def confirm(profile, today, groups, boards, workable, fetch, fetch_workable, bac
         options = [cached] if cached else [
             dict(provider=provider, board=token, label=company) for token in slugs(leads)
             for provider in ('greenhouse', 'lever', 'ashby')]
-        if not cached:
+        if not cached and workable.SOURCE in prefs.effective_sources((workable.SOURCE,)):
             options.append(dict(provider=workable.SOURCE))
         chosen, workable_match = None, False
         exhausted = False
@@ -433,9 +462,24 @@ def confirm(profile, today, groups, boards, workable, fetch, fetch_workable, bac
                 continue
             try:
                 if board['provider'] == workable.SOURCE:
-                    for key, job in look_workable(company, titles):
-                        matched[key] = job
-                        workable_match = True
+                    for place in markets:
+                        market_cache = f'{name}|workable|{prefs.market_key(place)}'
+                        if market_cache in remembered:
+                            continue
+                        try:
+                            found, has_company = look_workable(company, titles, place)
+                            for key, job in found:
+                                matched.setdefault(key, []).append(job)
+                            workable_match = workable_match or has_company
+                            if not has_company and name not in errors:
+                                updates.append((owner, market_cache, day, json.dumps(NO_BOARD)))
+                        except (OSError, ValueError, boards.HTTPException, RecursionError) as error:
+                            failure = boards.board_failure(error)
+                            if failure.status in (404, 410) and name not in errors:
+                                updates.append((owner, market_cache, day, json.dumps(NO_BOARD)))
+                            elif failure.status not in (404, 410):
+                                status = f' (HTTP {failure.status})' if failure.status is not None else ''
+                                errors.setdefault(name, f'Workable in {place} {failure.explanation}{status}.')
                 else:
                     proven, jobs = look(board, company, titles, bool(cached))
                     if proven:
@@ -454,7 +498,7 @@ def confirm(profile, today, groups, boards, workable, fetch, fetch_workable, bac
                     status = f' (HTTP {failure.status})' if failure.status is not None else ''
                     errors.setdefault(name, f'An employer board {failure.explanation}{status}.')
         if not cached and (chosen or (not exhausted and name not in errors and not workable_match)):
-            updates.append((owner, name, day, json.dumps(chosen or NO_BOARD)))
+            updates.append((owner, name if chosen else name + negative_suffix, day, json.dumps(chosen or NO_BOARD)))
         if exhausted:
             break
     with backlog_connect() as db, db:

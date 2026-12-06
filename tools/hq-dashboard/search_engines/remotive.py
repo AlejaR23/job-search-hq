@@ -1,7 +1,7 @@
 ﻿"""Remotive remote job leads."""
 from urllib.parse import urlencode
 
-LABEL, PACE, CAP, TIMEOUT = 'Remotive', 2, 1, 12
+LABEL = 'Remotive'
 
 
 def enabled(settings):

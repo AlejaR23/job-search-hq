@@ -1,6 +1,6 @@
 ﻿"""Read the profile's starting Greenhouse, Lever and Ashby boards."""
 
-LABEL, PACE, CAP, TIMEOUT = 'Configured employer boards', 0.3, 300, 10
+LABEL = 'Configured employer boards'
 
 
 def read(execute, queries, settings):

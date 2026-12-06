@@ -26,18 +26,6 @@ from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
-# Board tokens are public identifiers, not credentials. Some boards can move or
-# become unavailable; each run reports source failures instead of hiding them.
-SOURCES = (
-    {'id': 'gitlab', 'label': 'GitLab', 'provider': 'greenhouse', 'board': 'gitlab'},
-    {'id': 'canonical', 'label': 'Canonical', 'provider': 'greenhouse', 'board': 'canonical'},
-    {'id': 'grafana', 'label': 'Grafana Labs', 'provider': 'greenhouse', 'board': 'grafanalabs'},
-    {'id': 'figma', 'label': 'Figma', 'provider': 'greenhouse', 'board': 'figma'},
-    {'id': 'datadog', 'label': 'Datadog', 'provider': 'greenhouse', 'board': 'datadog'},
-    {'id': 'asana', 'label': 'Asana', 'provider': 'greenhouse', 'board': 'asana'},
-    {'id': 'elastic', 'label': 'Elastic', 'provider': 'greenhouse', 'board': 'elastic'},
-    {'id': 'includedhealth', 'label': 'Included Health', 'provider': 'lever', 'board': 'includedhealth'},
-)
 MAX_RESULTS = 40
 MAX_BYTES = 4 * 1024 * 1024
 MAX_BOARD_BYTES = 32 * 1024 * 1024
@@ -74,9 +62,12 @@ def load_component(name):
 def configured_sources():
     path = load_component('search_profile').default_path()
     if not path.exists():
-        return SOURCES
-    companies = load_component('search_profile').load(path)['search']['companies']
-    return tuple(dict(company, id=f'profile-{index}') for index, company in enumerate(companies))
+        return ()
+    profile = load_component('search_profile').load(path)
+    prefs = load_component('user_prefs').resolve(profile)
+    selected = prefs.effective_sources(('configured_boards', 'workday'))
+    return tuple(dict(company, id=f'profile-{index}') for index, company in enumerate(profile['search']['companies'])
+                 if ('workday' if company['provider'] == 'workday' else 'configured_boards') in selected)
 
 
 def phrase_matches(phrase, text):
@@ -914,6 +905,7 @@ def normalize(source, raw, checked):
         posting_id = fields[0] if isinstance(fields, list) and fields else None
     description = raw.get('content') if source['provider'] == 'greenhouse' else raw.get('descriptionPlain') if source['provider'] in ('lever', 'ashby') else raw.get('description')
     return {'id': key, 'company': source['label'], 'role': role, 'location': location or 'Not specified',
+            **({'work_mode': raw['workplaceType']} if isinstance(raw.get('workplaceType'), str) else {}),
             'provider': source['provider'], 'posting_id': str(posting_id) if posting_id is not None else link,
             'remote': remote_location(location),
             'description': clean_text(description, 20000),
@@ -939,28 +931,32 @@ def discover(query, fetcher=fetch_source, sources=None, progress=None):
     """Fetch a bounded source set; retain partial results and visible errors."""
     query = validate(query)
     sources = configured_sources() if sources is None else sources
-    if not 1 <= len(sources) <= 300:
-        raise ValueError('Choose between one and 300 job-board sources.')
+    if len(sources) > 300:
+        raise ValueError('Choose at most 300 job-board sources.')
     profile = None
     workday_options = {}
+    search_policy = None
     if fetcher is fetch_source:
         profiles = load_component('search_profile')
         path = profiles.default_path()
         if path.exists():
             profile = profiles.load(path)
         policy = profile['search'] if profile else profiles.WORKDAY_DEFAULTS
+        prefs = load_component('user_prefs').resolve(profile)
+        if prefs.work_modes:
+            search_policy = load_component('daily_search').work_mode_reason
         workday_options = dict(page_pause=policy['workday_page_pause_seconds'],
                                board_budget=policy['workday_board_budget_seconds'],
-                               prefs=load_component('user_prefs').resolve(profile),
+                               prefs=prefs,
                                run_deadline=time.monotonic() + policy['workday_run_budget_seconds'])
 
     def detail_match(title, text):
-        if profile is not None:
-            return profile_posting_matches(profile, title, text)
         return any(phrase_matches(word, title + ' ' + text) for word in keywords(query['query']))
 
     checked = now()
     results, errors, completed = [], [], 0
+    if not sources:
+        errors.append({'source': 'Employer boards', 'message': 'No employer boards are selected and configured.'})
     # Apply ordering after concurrent reads so repeated fixtures remain stable.
     by_source = {}
     with ThreadPoolExecutor(max_workers=4, thread_name_prefix='hq-job-board') as pool:
@@ -986,8 +982,12 @@ def discover(query, fetcher=fetch_source, sources=None, progress=None):
                     if isinstance(raw, dict) and raw.get('_details_failed'):
                         continue
                     result = normalize(source, raw, checked)
-                    if result and matches(result, query):
-                        found.append(result)
+                    if not result or not matches(result, query):
+                        continue
+                    if search_policy and search_policy(
+                            profile, dict(result, title=result['role'], place_text=result['location']), prefs):
+                        continue
+                    found.append(result)
                 by_source[index] = found
             except Exception:
                 errors.append({'source': source['label'], 'message': 'This job board could not be checked. It may be unavailable or its format may have changed.'})
@@ -1004,7 +1004,7 @@ def discover(query, fetcher=fetch_source, sources=None, progress=None):
             total += 1
             if len(results) < MAX_RESULTS:
                 results.append(result)
-    return {'results': results, 'sourcesChecked': completed - len(errors), 'sourceErrors': errors,
+    return {'results': results, 'sourcesChecked': max(0, completed - len(errors)), 'sourceErrors': errors,
             'sourcesTotal': len(sources), 'totalMatches': total, 'truncated': total > MAX_RESULTS, 'checkedAt': checked}
 
 
@@ -1048,7 +1048,7 @@ class Searches:
         return request_id
 
     def state(self):
-        if self.use_profile:
+        if self.use_profile and self.fetcher is fetch_source:
             self.sources = configured_sources()
         with self.connect() as db:
             db.row_factory = sqlite3.Row
@@ -1076,7 +1076,7 @@ class Searches:
             with self.connect() as db, db:
                 db.execute('UPDATE searches SET message=? WHERE id=?', (f'Checked {done} of {total} public job boards.', key))
         try:
-            if self.use_profile:
+            if self.use_profile and self.fetcher is fetch_source:
                 self.sources = configured_sources()
             result = discover(json.loads(body), self.fetcher, self.sources, progress)
             status = 'completed' if result['sourcesChecked'] else 'failed'

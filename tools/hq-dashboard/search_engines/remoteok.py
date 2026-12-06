@@ -1,6 +1,6 @@
 ﻿"""Remote OK remote job leads."""
 
-LABEL, PACE, CAP, TIMEOUT = 'Remote OK', 2, 1, 12
+LABEL = 'Remote OK'
 
 
 def enabled(settings):

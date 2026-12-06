@@ -1,7 +1,7 @@
 ﻿"""Web search providers share a read(transport, queries, settings) interface."""
 from urllib.parse import urlencode
 
-LABEL, PACE, CAP, TIMEOUT = 'Web search', 1.1, 53, 10
+LABEL = 'Web search'
 
 
 def brave(fetch, queries, settings):

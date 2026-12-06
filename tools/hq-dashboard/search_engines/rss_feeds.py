@@ -11,14 +11,15 @@ from http.client import HTTPException
 from urllib.parse import urljoin, urlsplit
 from xml.etree import ElementTree
 
-LABEL, PACE, CAP, TIMEOUT = 'RSS and Atom feeds', 2, 6, 12
-DEFAULT_URL = 'https://www.caferemote.com/feed.xml'
+LABEL = 'RSS and Atom feeds'
+PACE, CAP, TIMEOUT = _preferences.TRANSPORT['rss_feeds']
 ATOM = '{http://www.w3.org/2005/Atom}'
 ACCEPT = 'application/rss+xml, application/atom+xml, application/xml, text/xml'
 
 
 def enabled(settings):
-    return True
+    urls = settings.get('urls')
+    return isinstance(urls, list) and any(map(web_url, urls))
 
 
 class FeedTree(ElementTree.TreeBuilder):
@@ -63,7 +64,7 @@ def publication_day(value):
 def read(fetch, queries, settings, *, day=None, max_age_days=_preferences.REVIEW_AGE):
     day = day or date.today()
     cutoff = day - timedelta(days=max_age_days)
-    configured = settings.get('urls', [DEFAULT_URL])
+    configured = settings.get('urls', [])
     if not isinstance(configured, list):
         return
     urls = dict.fromkeys(url for url in configured if web_url(url))

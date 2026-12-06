@@ -99,7 +99,10 @@ class ReviewSearch(unittest.TestCase):
             with self.subTest(name=name):
                 module = engines.load(name)
                 transport = Mock(return_value=fixture)
-                self.assertEqual(module.read(transport, [query], {'key': 'fixture', 'id': 'fixture'})[0]['url'],
+                # Providers that need a market get an explicit one (no implicit US fallback).
+                market = {'adzuna': 'es', 'careerjet': 'es_ES'}.get(name)
+                asked = dict(query, market=market) if market else query
+                self.assertEqual(module.read(transport, [asked], {'key': 'fixture', 'id': 'fixture'})[0]['url'],
                                  self.job['link'])
                 transport.assert_called_once()
 

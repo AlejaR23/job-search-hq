@@ -7,7 +7,7 @@ _preferences = module_from_spec(_spec)
 _spec.loader.exec_module(_preferences)
 from urllib.parse import urlencode
 
-LABEL, PACE, CAP, TIMEOUT = 'Adzuna', 1, 12, 10
+LABEL = 'Adzuna'
 
 
 def enabled(settings):
@@ -16,10 +16,10 @@ def enabled(settings):
 
 def read(fetch, queries, settings, *, max_age_days=_preferences.REVIEW_AGE):
     hits = []
-    country = settings.get('country', 'us').lower()
-    if len(country) != 2 or not country.isascii() or not country.isalpha():
-        raise ValueError('Use a two-letter country code for Adzuna.')
     for query in queries:
+        country = query.get('market') or settings.get('country', '').lower()
+        if country not in _preferences.CAPABILITIES['adzuna']['markets']:
+            raise ValueError('No supported Adzuna market was supplied.')
         params = urlencode(dict(app_id=settings['id'], app_key=settings['key'], results_per_page=20,
                                what=query['words'], where=query['place'], max_days_old=max_age_days))
         data = fetch('GET', f'https://api.adzuna.com/v1/api/jobs/{country}/search/1?' + params)

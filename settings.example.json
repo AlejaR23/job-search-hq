@@ -46,10 +46,11 @@
             "max_searches": 10,
             "max_dollars": 0.30
         },
-        "rss_feeds": {"enabled": true, "urls": ["https://www.caferemote.com/feed.xml"]},
+        "rss_feeds": {"enabled": true, "urls": []},
         "jobsdato": {"enabled": true}
     },
-    "no_automatic_read_hosts": ["amazon.jobs", "amazon.com", "smartrecruiters.com"],
+    "_legacy_no_automatic_read_hosts": ["amazon.jobs", "amazon.com", "smartrecruiters.com"],
+    "no_automatic_read_hosts": [],
     "copy_subfolder":  "Drafts from HQ",
     "home_places_pattern":  "",
     "home_country_label":  "Home country",

@@ -3,6 +3,7 @@ import argparse
 from collections import Counter
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta
+from hashlib import sha256
 import importlib.util
 import json
 from pathlib import Path
@@ -89,6 +90,8 @@ def database(backlog):
             db.execute("ALTER TABLE review_items ADD COLUMN filter_reason TEXT NOT NULL DEFAULT ''")
         if 'pending_yes' not in columns(db, 'review_items'):
             db.execute('ALTER TABLE review_items ADD COLUMN pending_yes INTEGER NOT NULL DEFAULT 0')
+        if 'fingerprint' not in columns(db, 'review_plans'):
+            db.execute('ALTER TABLE review_plans ADD COLUMN fingerprint TEXT')
         yield db
 
 
@@ -228,31 +231,24 @@ def tracker_rows(path, owner, *, profile_root=None):
         return rows, signals, scoped
 
 
-def recent_choices(backlog, tracker, owner, day, *, profile_root=None):
-    since = (day - timedelta(days=59)).isoformat()
+def recent_choices(backlog, tracker, owner, day, *, profile_root=None, window_days=None):
+    if window_days is None:
+        window_days = search.preferences.resolve().search['feedback_window_days']
+    since = (day - timedelta(days=window_days - 1)).isoformat()
     until = (day + timedelta(days=1)).isoformat()
     rows, signals, linked = tracker_rows(tracker, owner, profile_root=profile_root)
     titles = {row['job_id']: row['role'] for row in rows if row['job_id'] in linked}
     events = [dict(title=titles[item['job_id']], value=item['kind'], at=item['at'], reason=item['reason'])
               for item in signals if item['kind'] == 'skip' and item['job_id'] in titles
               and since <= (item['at'] or '') < until]
-    skip_notes = {item['job_id'] for item in signals if item['kind'] == 'skip' and item['reason']}
-    events.extend(dict(title=row['role'], value='skip', at='', reason=row['notes'][:500])
-                  for row in rows if row['job_id'] in linked and row['job_id'] not in skip_notes
-                  and row.get('status') == judge.stages.NAME_BY_ID['skipped'] and row.get('notes'))
     stages = {judge.stages.NAME_BY_ID[stage_id]: signal for stage_id, signal in (
         ('applied', 'application'), ('interview', 'interview'), ('offer', 'offer'), ('rejected', 'rejected'))}
-    stage_history = set()
     if titles and tracker:
         with closing(sqlite3.connect(Path(tracker).resolve().as_uri() + '?mode=ro', uri=True)) as db:
             if {'job_id', 'to_status', 'at'} <= columns(db, 'moves'):
                 for job_id, stage, stamp in db.execute('SELECT job_id,to_status,at FROM moves'):
                     if job_id in titles and stage in stages and since <= (stamp or '') < until:
-                        stage_history.add((job_id, stage))
                         events.append(dict(title=titles[job_id], value=stages[stage], at=stamp, reason=''))
-    events.extend(dict(title=row['role'], value=stages[row['status']], at='', reason='')
-                  for row in rows if row['job_id'] in linked and row.get('status') in stages
-                  and (row['job_id'], row['status']) not in stage_history)
     with database(backlog) as db:
         events.extend(dict(title=title, value=value, at=stamp, reason=reason)
                       for title, value, stamp, reason in db.execute("""SELECT title,value,at,reason FROM choice_signals
@@ -267,10 +263,11 @@ def note(prefix, value):
     return f'{prefix} on {stamp.day} {stamp:%b}'
 
 
-def posting_refs(company, title, link):
+def posting_refs(company, title, link, market=''):
     key = search.job_key(company, title)
     link = search.boards.safe_link(link)
-    return ([('title', key)] if all(key) else []) + ([('link', link.split('#', 1)[0])] if link else [])
+    return ([('market', (*key, market))] if all(key) and market else []) + (
+        [('link', link.split('#', 1)[0])] if link else [])
 
 
 def tracker_history(tracker, owner, backlog=None, day=None, *, profile_root=None, replay=False):
@@ -278,9 +275,13 @@ def tracker_history(tracker, owner, backlog=None, day=None, *, profile_root=None
     skips = {row['job_id'] for row in signals if row['kind'] == 'skip'}
     history = {}
 
-    def add(company, title, link, item):
-        for key in posting_refs(company, title, link):
+    def add(company, title, link, item, market=''):
+        for key in posting_refs(company, title, link, market):
             history.setdefault(key, []).append(item)
+        if not market and not search.boards.safe_link(link):
+            key = search.job_key(company, title)
+            if all(key):
+                history.setdefault(('unlocated', key), []).append(item)
 
     for row in rows:
         statuses = {(row.get(field) or '').casefold() for field in ('status', 'old_status')}
@@ -299,13 +300,14 @@ def tracker_history(tracker, owner, backlog=None, day=None, *, profile_root=None
             continue
         else:
             item = ('board', '', '')
-        add(row['company'], row['role'], row['link'], item)
+        market = search.requisition_market({'place_text': row.get('place') or ''})
+        add(row['company'], row['role'], row['link'], item, market)
     if backlog is not None:
         with database(backlog) as db:
             if not replay and columns(db, 'search_backlog'):
                 for (body,) in db.execute('SELECT body FROM search_backlog WHERE profile_id=? AND landed=1', (owner,)):
                     job = json.loads(body)
-                    add(job['company'], job['title'], job['link'], ('known', '', ''))
+                    add(job['company'], job['title'], job['link'], ('known', '', ''), search.requisition_market(job))
             for company, title, link, removed in db.execute("""SELECT company,title,link,removed_on
                      FROM removed_postings WHERE profile_id=?""", (owner,)):
                 add(company, title, link, ('remove', removed, note('You removed this', removed)))
@@ -321,8 +323,11 @@ def tracker_history(tracker, owner, backlog=None, day=None, *, profile_root=None
                             ('shown', previous['repost_date'], ''))
 
     def find(job):
-        matches = [item for key in posting_refs(job['company'], job['title'], job['link'])
-                   for item in history.get(key, [])]
+        market = search.requisition_market(job)
+        refs = posting_refs(job['company'], job['title'], job['link'], market)
+        if not market or not all(code in search.preferences.ISO_COUNTRY_NAMES for code in market.split(',')):
+            refs.append(('unlocated', search.job_key(job['company'], job['title'])))
+        matches = [item for key in refs for item in history.get(key, [])]
         if any(kind == 'skip' for kind, _, _ in matches):
             return search.SKIPPED, ''
         if any(kind == 'board' for kind, _, _ in matches):
@@ -363,7 +368,7 @@ def active_filters(db, owner):
 YEARS = re.compile(r'\b(\d{1,2})\s*(?:\+|(?:-|–|to)\s*\d{1,2})?\s*years?\b', re.I)
 
 
-def fact_reason(profile, job, day, *, filters=()):
+def fact_reason(profile, job, day, *, filters=(), prefs=None):
     if job.get('fact_reason'):
         return job['fact_reason']
     if job.get('open') is False and not job.get('lead'):
@@ -377,13 +382,16 @@ def fact_reason(profile, job, day, *, filters=()):
                   and job.get('date_source') in DATE_SOURCES and posted <= day.isoformat())
     if not known_date and not job.get('workday_list_30_plus'):
         return 'The employer posting date could not be confirmed.'
-    window = search.preferences.resolve(profile).posting_age_days('review')
+    prefs = prefs or search.preferences.resolve(profile)
+    window = prefs.posting_age_days('review')
     if not known_date or (day - date.fromisoformat(posted)).days > window:
         return f'The employer posting is older than {window} days.'
     if not any(titles for _, titles, _ in search.lane_matches(profile, job['title'], '')):
         return 'The title does not match a role in your profile.'
     reason = search.exclusion_reason(profile, job)
     if reason:
+        return reason
+    if reason := search.work_mode_reason(profile, job, prefs):
         return reason
     place, _ = search.place_facts(profile, job)
     relocation = search.relocation_match(profile, job['description'])
@@ -411,30 +419,37 @@ def extra_filter_reason(job, filters):
 
 
 def review_identity(job):
-    return json.dumps(search.job_key(job['company'], job['title']), ensure_ascii=False)
+    company, title, market = search.requisition_key(job)
+    link = job['link'].split('#', 1)[0]
+    return json.dumps([company, title, market or sha256(link.encode()).hexdigest()], ensure_ascii=False)
 
 
 def review_candidates(db, profile, day, ordered, repeat):
     owner = profile['id']
+    prefs = search.preferences.resolve(profile)
     filters = active_filters(db, owner)
-    skipped = {ref for company, title, link in db.execute("""SELECT company,title,link FROM choice_signals
-               WHERE profile_id=? AND value='skip'""", (owner,)) for ref in posting_refs(company, title, link)}
+    skipped = set()
+    for company, title, link, body in db.execute("""SELECT s.company,s.title,s.link,r.body FROM choice_signals s
+            LEFT JOIN review_items r ON s.profile_id=r.profile_id AND s.identity=r.identity
+            WHERE s.profile_id=? AND s.value='skip'""", (owner,)):
+        market = search.requisition_market(json.loads(body)) if body else ''
+        skipped.update(posting_refs(company, title, link, market))
     existing, saved, seen = {}, {}, set()
     for identity, body, posted, answer, pending in db.execute("""SELECT identity,body,posted_on,answer_id,pending_yes
             FROM review_items WHERE profile_id=?""", (owner,)):
         previous = json.loads(body)
         saved[identity] = (previous, posted, answer, pending)
-        if answer is None:
-            for ref in posting_refs(previous['company'], previous['title'], previous['link']):
-                existing[ref] = identity
+        for ref in posting_refs(previous['company'], previous['title'], previous['link'],
+                                search.requisition_market(previous)):
+            existing[ref] = identity
     for position, (index, original) in enumerate(ordered):
         job = dict(original)
-        reason = fact_reason(profile, job, day)
+        reason = fact_reason(profile, job, day, prefs=prefs)
         repost = ''
         if not reason:
             reason, repost = repeat(job)
-        refs = posting_refs(job['company'], job['title'], job['link'])
-        identity = review_identity(job)
+        refs = posting_refs(job['company'], job['title'], job['link'], search.requisition_market(job))
+        identity = next((existing[ref] for ref in refs if ref in existing), review_identity(job))
         if not reason and skipped.intersection(refs):
             reason = search.SKIPPED
         if not reason and (seen.intersection(refs) or any(existing.get(ref, identity) != identity for ref in refs)):
@@ -684,10 +699,13 @@ def filter_choice(backlog, owner, id_, action):
     return dict(ok=True)
 
 
-def plan_prompt(profile, evidence, choices, runs, enabled_engines):
+def plan_prompt(profile, evidence, choices, runs, enabled_engines, prefs=None):
+    prefs = prefs or search.preferences.resolve(profile)
     context = dict(goals=profile['goals'], work_rules=profile['work_rules'], skills=profile.get('proven', {}),
                    evidence=judge.prompt_evidence(evidence), owner_feedback=choices,
-                   yesterday=runs, engines=enabled_engines)
+                   yesterday=runs, engines=enabled_engines, places=prefs.query_places(),
+                   max_posting_age_days=prefs.posting_age_days('review'),
+                   market_priority=prefs.search['market_priority'])
     return ('Plan public job searches from this profile. Return JSON only. Include roles at home, remote, '
             'and relocation abroad where the profile allows it. Suggest employers, including new arrivals. '
             'Use an empty URL if unknown. Filter values are strings, with whole numbers for years. '
@@ -697,25 +715,47 @@ def plan_prompt(profile, evidence, choices, runs, enabled_engines):
 
 
 def run(profile, evidence, day, run_id, backlog, tracker, usage, complete, *, fetch=None,
-        reader=None, jobicy_pages=None, settings=None, profile_root=None, board_reads=None, agent_http=None):
+        reader=None, jobicy_pages=None, settings=None, profile_root=None, board_reads=None, agent_http=None,
+        prefs=None):
     owner, stamp = profile['id'], day.isoformat()
+    settings = settings or {}
+    prefs = prefs or search.preferences.resolve(profile, {'search_engines': settings})
+    settings, stopped, keys_error = engines.configured_options(settings, profile_root)
+    enabled_engines = [name for name in prefs.effective_sources(engines.NAMES)
+                       if name in engines.NAMES and name not in stopped and engines.enabled(settings, name)
+                       and not prefs.source_mode_reason(name)]
+    # Store only the fingerprint. Inline and file-backed credentials are never planner inputs.
+    plan_settings = {name: {key: value for key, value in options.items()
+                            if key not in search.settings.SEARCH_KEY_FIELDS.get(name, ())}
+                     for name, options in prefs.search_engines.items()}
+    fingerprint = sha256(json.dumps([profile.get('goals'), profile.get('proven'), prefs.work_rules,
+                                     prefs.search, plan_settings, enabled_engines, prefs.ai.get('provider'),
+                                     prefs.no_automatic_read_hosts], sort_keys=True).encode()).hexdigest()
     with database(backlog) as db:
-        db.execute('INSERT OR IGNORE INTO review_plans(profile_id,run_id,day) VALUES (?,?,?)', (owner, run_id, stamp))
+        db.execute("""INSERT INTO review_plans(profile_id,run_id,day,fingerprint) VALUES (?,?,?,?)
+                    ON CONFLICT(profile_id,run_id) DO UPDATE SET plan=NULL,used=0,detail=NULL,
+                    fingerprint=excluded.fingerprint WHERE review_plans.fingerprint IS NOT excluded.fingerprint""",
+                   (owner, run_id, stamp, fingerprint))
         stored, detail = db.execute('SELECT plan,detail FROM review_plans WHERE profile_id=? AND run_id=?',
                                     (owner, run_id)).fetchone()
         if detail and board_reads is None:
             return detail
+        market_turn = db.execute("""SELECT count(*) FROM review_plans WHERE profile_id=? AND rowid<
+                    (SELECT rowid FROM review_plans WHERE profile_id=? AND run_id=?)""",
+                                 (owner, owner, run_id)).fetchone()[0]
         yesterday = [dict(engine=source, found=found, kept=kept, reports_with_a_reason=reported)
                      for source, found, kept, reported in db.execute("""SELECT source,SUM(total),SUM(kept),SUM(reason!='')
                         FROM search_runs WHERE profile_id=? AND day=? AND run_id IS NOT NULL GROUP BY source""",
                         (owner, (day - timedelta(days=1)).isoformat()))]
-    settings, stopped, keys_error = engines.configured_options(settings or {}, profile_root)
     plan = json.loads(stored) if stored else None
+    if not enabled_engines:
+        plan = dict(queries=[], employers=[], filters=[])
+    window_days = prefs.search['feedback_window_days']
     if plan is None and reserve_search(usage, owner, stamp, run_id):
         try:
-            enabled_engines = [name for name in engines.NAMES if name not in stopped and engines.enabled(settings, name)]
             prompt = plan_prompt(profile, evidence, recent_choices(backlog, tracker, owner, day,
-                                                                  profile_root=profile_root), yesterday, enabled_engines)
+                                                                  profile_root=profile_root, window_days=window_days),
+                                 yesterday, enabled_engines, prefs)
             plan = validate_plan(complete(prompt, PLAN_SCHEMA), profile, evidence)
         except Exception as error:
             if type(error).__name__ not in ('AiBadAnswer', 'AiUnavailable'):
@@ -731,7 +771,8 @@ def run(profile, evidence, day, run_id, backlog, tracker, usage, complete, *, fe
     if plan is None:
         with database(backlog) as db:
             prior = db.execute("""SELECT run_id,plan,used FROM review_plans WHERE profile_id=? AND run_id<>?
-                       AND plan IS NOT NULL ORDER BY rowid DESC LIMIT 1""", (owner, run_id)).fetchone()
+                       AND fingerprint=? AND plan IS NOT NULL ORDER BY rowid DESC LIMIT 1""",
+                               (owner, run_id, fingerprint)).fetchone()
             if prior and not prior[2]:
                 try:
                     plan = validate_plan(json.loads(prior[1]), profile, evidence)
@@ -747,22 +788,25 @@ def run(profile, evidence, day, run_id, backlog, tracker, usage, complete, *, fe
         batches = reader(profile, plan, fetch, backlog, day)
     else:
         feedback, agent_allowed = [], None
-        if engines.enabled(settings, 'agent_search'):
+        if 'agent_search' in enabled_engines:
             agent_allowed = query_guard(profile, evidence, protect_evidence=True)
             with database(backlog) as db:
                 feedback = [dict(title=title, company=company, answer='Yes' if value == 'keep' else 'No')
                             for title, company, value in db.execute("""SELECT title,company,value FROM choice_signals
                                 WHERE profile_id=? AND value IN ('keep','skip') AND at>=? AND at<?
                                 ORDER BY at DESC,id DESC LIMIT 12""",
-                                (owner, (day - timedelta(days=59)).isoformat(),
+                                (owner, (day - timedelta(days=window_days - 1)).isoformat(),
                                  (day + timedelta(days=1)).isoformat()))]
         batches = engines.find(profile, plan, day, backlog, settings, board_fetch=fetch,
                                board_reads=board_reads, jobicy_pages=jobicy_pages, allowed=query_guard(profile, evidence),
                                stopped=stopped, usage=usage, run_id=run_id, profile_root=profile_root,
-                               agent_http=agent_http, agent_feedback=feedback, agent_allowed=agent_allowed)
+                               agent_http=agent_http, agent_feedback=feedback, agent_allowed=agent_allowed, prefs=prefs,
+                               market_turn=market_turn)
     count = enqueue(profile, day, backlog, tracker, batches, run_id=run_id, profile_root=profile_root,
                     evidence=evidence, usage=usage, complete=complete)
     detail = f'{count} jobs ready to review.' + fallback
+    for name, token, reason in dict.fromkeys((name, token, reason) for name, token, _, _, reason in batches if reason):
+        detail += f' {name.replace("_", " ").title()}' + (f' ({token})' if token else '') + f': {reason}'
     if keys_error:
         detail += ' ' + keys_error
     with database(backlog) as db:

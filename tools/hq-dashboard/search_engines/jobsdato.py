@@ -10,7 +10,8 @@ import re
 from unicodedata import normalize
 from urllib.parse import urlencode
 
-LABEL, PACE, CAP, TIMEOUT = 'jobsdato', 2, 6, 12
+LABEL = 'jobsdato'
+PACE, CAP, TIMEOUT = _preferences.TRANSPORT['jobsdato']
 ENDPOINT = 'https://jobsdato.com/.well-known/search'
 HEADING = re.compile(r'^#{1,6}[ \t]+', re.M)
 JOB = re.compile(r'\[(.+)\]\((https://jobsdato\.com/job/([a-z0-9-]+)/?)\)', re.I)

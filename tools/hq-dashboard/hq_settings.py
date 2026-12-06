@@ -58,17 +58,38 @@ def load_search_keys(root=None):
     return credentials, ''
 
 
-def load(root=None, defaults_root=None, *, merge_search_engines=False):
+def preference_module():
+    spec = importlib.util.spec_from_file_location('settings_user_prefs', Path(__file__).with_name('user_prefs.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def automatic_read_hosts(root=None, *, legacy=None):
+    root = Path(root) if root is not None else data_root()
+    if legacy is None:
+        path = root / 'profile.json'
+        try:
+            profile = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
+            legacy = 'sources' not in profile.get('search', {})
+        except (OSError, ValueError, AttributeError, TypeError):
+            legacy = True
+    module = preference_module()
+    settings = load(root, defaults_root=app_root(), merge_search_engines=True, legacy_read_hosts=legacy)
+    return (*module.PLATFORM_NO_READ_HOSTS, *settings['no_automatic_read_hosts'])
+
+
+def load(root=None, defaults_root=None, *, merge_search_engines=False, legacy_read_hosts=None):
     """Read neutral defaults and optional private overrides on every call."""
     defaults = Path(defaults_root) if defaults_root is not None else Path(root) if root is not None else app_root()
     root = Path(root) if root is not None else data_root()
     values = json.loads((defaults / 'settings.example.json').read_text(encoding='utf-8'))
+    legacy_hosts = values.get('_legacy_no_automatic_read_hosts', values.get('no_automatic_read_hosts', []))
     values = {key: value for key, value in values.items() if not key.startswith('_')}
     private = root / 'settings.json'
-    if merge_search_engines:
-        # The resolver describes user-supplied hosts. The legacy reader still
-        # uses the restrictions from the bundled platform settings.
-        values['no_automatic_read_hosts'] = []
+    if legacy_read_hosts is None:
+        legacy_read_hosts = not merge_search_engines
+    values['no_automatic_read_hosts'] = legacy_hosts if legacy_read_hosts else []
     if private.is_file():
         overrides = json.loads(private.read_text(encoding='utf-8'))
         for key, value in overrides.items():
@@ -77,10 +98,7 @@ def load(root=None, defaults_root=None, *, merge_search_engines=False):
             if key not in values and key not in ('ai', 'tracker', 'ui'):
                 raise ValueError(f'Unknown setting: {key}')
             if key == 'search_engines' and merge_search_engines and isinstance(value, dict):
-                spec = importlib.util.spec_from_file_location('settings_user_prefs', Path(__file__).with_name('user_prefs.py'))
-                prefs = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(prefs)
-                value = prefs.merge_engines(values[key], value)
+                value = preference_module().merge_engines(values[key], value)
             values[key] = value
     links = values['owner_links']
     if not isinstance(links, list) or any(

@@ -146,7 +146,9 @@ class SearchKeys(unittest.TestCase):
         self.assert_keyless_ran()
 
     def test_credentials_stay_out_of_run_output_backlog_review_and_ai_prompt(self):
+        # Adzuna needs an explicit market now (no implicit US fallback).
         self.write_keys({'jooble': {'key': FAKE_KEY}, 'adzuna': {'key': FAKE_KEY, 'id': 'fixture-account'}})
+        self.options.update(adzuna={'country': 'gb'})
         safe_url = 'https://jobs.example.invalid/operations'
 
         def echo_or_fail(method, url, body=None, *, headers=None, timeout):
