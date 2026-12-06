@@ -34,6 +34,11 @@ the resulting profile before searching.
 python tools/hq-dashboard/search_profile.py --starter examples/profile-example-operations.json --output profile.json
 ```
 
+When there is no settings file, setup writes a `settings.json` with
+`daily_run.times: []` next to the new `profile.json`. Add times there to
+enable scheduling. Select a provider on the Search agent settings page
+when Automatic has two or no connected providers.
+
 The starter list offers configured boards, Workday, employer careers pages,
 Workable, Himalayas, Jobicy, Remotive, Remote OK, Arbeitnow, and RSS. It omits
 remote-only feeds when the chosen work modes exclude remote. Copy any

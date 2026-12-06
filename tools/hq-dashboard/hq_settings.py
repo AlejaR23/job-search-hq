@@ -1,9 +1,10 @@
 """Owner configuration."""
+from functools import cache
 import json
 import os
 import re
+import tempfile
 from pathlib import Path
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import importlib.util
 
 
@@ -58,6 +59,7 @@ def load_search_keys(root=None):
     return credentials, ''
 
 
+@cache
 def preference_module():
     spec = importlib.util.spec_from_file_location('settings_user_prefs', Path(__file__).with_name('user_prefs.py'))
     module = importlib.util.module_from_spec(spec)
@@ -86,6 +88,8 @@ def load(root=None, defaults_root=None, *, merge_search_engines=False, legacy_re
     values = json.loads((defaults / 'settings.example.json').read_text(encoding='utf-8'))
     legacy_hosts = values.get('_legacy_no_automatic_read_hosts', values.get('no_automatic_read_hosts', []))
     values = {key: value for key, value in values.items() if not key.startswith('_')}
+    # Only a new settings file copied from the example opts in to manual scheduling.
+    values['daily_run'].pop('times', None)
     private = root / 'settings.json'
     if legacy_read_hosts is None:
         legacy_read_hosts = not merge_search_engines
@@ -95,7 +99,7 @@ def load(root=None, defaults_root=None, *, merge_search_engines=False, legacy_re
         for key, value in overrides.items():
             if key.startswith('_'):
                 continue
-            if key not in values and key not in ('ai', 'tracker', 'ui'):
+            if key not in values and key not in ('ai', 'tracker', 'ui', 'timezone_offset'):
                 raise ValueError(f'Unknown setting: {key}')
             if key == 'search_engines' and merge_search_engines and isinstance(value, dict):
                 value = preference_module().merge_engines(values[key], value)
@@ -142,18 +146,8 @@ def load(root=None, defaults_root=None, *, merge_search_engines=False, legacy_re
     daily = values.get('daily_run', {})
     if daily.get('judge_ai') not in (None, 'codex', 'claude'):
         raise ValueError('The daily judge AI setting must be null, codex or claude.')
-    if 'times' in daily and (not isinstance(daily['times'], list) or any(
-            not isinstance(at, str) or not re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]', at)
-            for at in daily['times'])):
-        raise ValueError('daily_run.times must list times written HH:MM.')
-    if daily.get('catch_up', 'latest') != 'latest':
-        raise ValueError('daily_run.catch_up must be latest.')
-    zone = daily.get('timezone', 'local')
-    if zone != 'local':
-        try:
-            ZoneInfo(zone)
-        except (ValueError, TypeError, ZoneInfoNotFoundError):
-            raise ValueError('daily_run.timezone must be local or an IANA timezone.') from None
+    if daily.keys() & {'at', 'times', 'timezone', 'catch_up'} or 'timezone_offset' in values:
+        preference_module().DailyClock(daily, values.get('timezone_offset'))
     hosts = values['no_automatic_read_hosts']
     label = r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
     if not isinstance(hosts, list) or any(
@@ -195,9 +189,26 @@ def browser(root=None):
     values = load(root)
     return {key: values[key] for key in (
         'owner_name', 'owner_short_name', 'document_prefix', 'home_places_pattern', 'home_country_label',
-        'home_country_icon', 'home_place_example', 'documented_relevant_years', 'timezone_offset',
+        'home_country_icon', 'home_place_example', 'documented_relevant_years',
         'prompt_sources', 'prompt_evidence', 'browser_bank_rule', 'browser_role_rule',
         'page_text', 'recommendation_hold_reason', 'analysis_role', 'documented_years_labels')}
+
+
+def save_ai_provider(root, provider):
+    if provider not in (None, *preference_module().AI_PROVIDERS):
+        raise ValueError('Choose Automatic, Codex or Claude.')
+    path = Path(root) / 'settings.json'
+    settings = json.loads(path.read_text(encoding='utf-8')) if path.is_file() else {}
+    settings.setdefault('ai', {})['provider'] = provider
+    with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent, delete=False) as output:
+        temporary = Path(output.name)
+        try:
+            json.dump(settings, output, ensure_ascii=False, indent=2)
+            output.write('\n')
+            output.close()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def render_page(text, root=None):

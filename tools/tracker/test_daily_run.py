@@ -709,8 +709,9 @@ class JudgePhase(Base):
         for value in ('codex', 'claude'):
             self.settings(judge_ai=value)
             self.assertEqual(self.dr.configuration(self.root)['judge_ai'], value)
+        # No provider set and no account connected: setup asks; nothing is picked silently.
         self.settings()
-        self.assertEqual(self.dr.configuration(self.root)['judge_ai'], 'codex')
+        self.assertIsNone(self.dr.configuration(self.root)['judge_ai'])
         self.settings(judge_ai='gemini')
         with self.assertRaisesRegex(ValueError, 'judge AI'):
             self.dr.configuration(self.root)

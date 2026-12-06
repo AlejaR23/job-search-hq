@@ -716,7 +716,7 @@ def plan_prompt(profile, evidence, choices, runs, enabled_engines, prefs=None):
 
 def run(profile, evidence, day, run_id, backlog, tracker, usage, complete, *, fetch=None,
         reader=None, jobicy_pages=None, settings=None, profile_root=None, board_reads=None, agent_http=None,
-        prefs=None):
+        prefs=None, now=None):
     owner, stamp = profile['id'], day.isoformat()
     settings = settings or {}
     prefs = prefs or search.preferences.resolve(profile, {'search_engines': settings})
@@ -729,7 +729,7 @@ def run(profile, evidence, day, run_id, backlog, tracker, usage, complete, *, fe
                             if key not in search.settings.SEARCH_KEY_FIELDS.get(name, ())}
                      for name, options in prefs.search_engines.items()}
     fingerprint = sha256(json.dumps([profile.get('goals'), profile.get('proven'), prefs.work_rules,
-                                     prefs.search, plan_settings, enabled_engines, prefs.ai.get('provider'),
+                                     prefs.search, plan_settings, enabled_engines, prefs.daily_run['judge_ai'],
                                      prefs.no_automatic_read_hosts], sort_keys=True).encode()).hexdigest()
     with database(backlog) as db:
         db.execute("""INSERT INTO review_plans(profile_id,run_id,day,fingerprint) VALUES (?,?,?,?)
@@ -751,6 +751,7 @@ def run(profile, evidence, day, run_id, backlog, tracker, usage, complete, *, fe
     if not enabled_engines:
         plan = dict(queries=[], employers=[], filters=[])
     window_days = prefs.search['feedback_window_days']
+    setup_needed = False
     if plan is None and reserve_search(usage, owner, stamp, run_id):
         try:
             prompt = plan_prompt(profile, evidence, recent_choices(backlog, tracker, owner, day,
@@ -760,6 +761,7 @@ def run(profile, evidence, day, run_id, backlog, tracker, usage, complete, *, fe
         except Exception as error:
             if type(error).__name__ not in ('AiBadAnswer', 'AiUnavailable'):
                 raise
+            setup_needed = str(error) == judge.seam.CHOOSE_PROVIDER
         if plan is not None:
             with database(backlog) as db:
                 db.execute('UPDATE review_plans SET plan=? WHERE profile_id=? AND run_id=?',
@@ -801,10 +803,12 @@ def run(profile, evidence, day, run_id, backlog, tracker, usage, complete, *, fe
                                board_reads=board_reads, jobicy_pages=jobicy_pages, allowed=query_guard(profile, evidence),
                                stopped=stopped, usage=usage, run_id=run_id, profile_root=profile_root,
                                agent_http=agent_http, agent_feedback=feedback, agent_allowed=agent_allowed, prefs=prefs,
-                               market_turn=market_turn)
+                               market_turn=market_turn, now=now)
     count = enqueue(profile, day, backlog, tracker, batches, run_id=run_id, profile_root=profile_root,
                     evidence=evidence, usage=usage, complete=complete)
     detail = f'{count} jobs ready to review.' + fallback
+    if setup_needed:
+        detail += ' ' + judge.seam.CHOOSE_PROVIDER
     for name, token, reason in dict.fromkeys((name, token, reason) for name, token, _, _, reason in batches if reason):
         detail += f' {name.replace("_", " ").title()}' + (f' ({token})' if token else '') + f': {reason}'
     if keys_error:

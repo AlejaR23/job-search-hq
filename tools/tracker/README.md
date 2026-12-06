@@ -131,9 +131,9 @@ date is available, with "about" for estimates. Unknown ages show no age line.
 
 ## Daily search runner
 
-Run `python -I tools/tracker/daily_run.py` to search and land the latest daily
-slot, normally at 06:00 local time. The data folder comes from
-`JOB_SEARCH_HQ_DATA` or the usual data-folder marker. Configure `daily_run.at`,
+Run `python -I tools/tracker/daily_run.py` to search the latest due slot.
+Jobs reach the tracker after your approval. The data folder comes from
+`JOB_SEARCH_HQ_DATA` or the usual data-folder marker. Configure `daily_run.times`,
 `daily_run.before` and `daily_run.copies` in its `settings.json`; each step needs
 a name, owner, destination and command as a list of strings. Commands run without
 a shell, with a ten-minute timeout. A failed before step stops the search;
@@ -142,8 +142,9 @@ failed copies and unavailable individual boards produce warnings.
 The runner keeps its phase record in `work/daily-runs.sqlite3` and search
 snapshots in `work/daily-runs/`. An OS lock permits one runner at a time. A
 successful slot is skipped; an interrupted or failed slot resumes, reusing a
-completed search snapshot. `--force` starts another run, `--now` accepts a local
-ISO date and time, and `--trigger` accepts scheduled, catch-up or manual. Run it
+completed search snapshot when the resolved settings still match. `--force` starts another run.
+`--now` accepts an ISO instant or a wall time in the configured timezone,
+and `--trigger` accepts scheduled, catch-up or manual. Run it
 on PC startup with `--trigger catch-up` to catch up a missed slot. The Jobs view
 shows the last search, missed days and any failure or warning. Judging runs
 after the re-check (see the qualification judge below).
@@ -205,9 +206,9 @@ public default. Preview results are kept in
 for jobs it has not seen; failures are kept there too, so a failing job waits
 seven run days in previews as well.
 
-Set `daily_run.judge_ai` to `"claude"` to judge with the Claude Code CLI
-(`claude -p`) on your own Claude sign-in instead of Codex (`"codex"`, the
-default). Claude runs with no tools, MCP servers, skills or saved session, and
+Set `daily_run.judge_ai` to `"claude"` or `"codex"` for a specific CLI.
+With `null`, the judge follows `ai.provider` or the only connected account.
+Claude runs with no tools, MCP servers, skills or saved session, and
 API-key variables are removed. Each judgement saves which AI wrote it
 (`codex-cli` or `claude-cli`), and switching the AI judges a job again. The
 one-job command below uses the same setting. To judge one job by its database number:

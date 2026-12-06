@@ -1,5 +1,5 @@
 """Read the bounded Workable search and posting endpoints for daily review."""
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from html.parser import HTMLParser
 from importlib.util import module_from_spec, spec_from_file_location
 import json
@@ -153,7 +153,7 @@ def records(value):
     return (item for item in (value if isinstance(value, list) else [value]) if isinstance(item, dict))
 
 
-def posting_data(markup, job, today, boards):
+def posting_data(markup, job, today, boards, *, now=None):
     parser = PostingScripts()
     parser.feed(markup)
     parser.close()
@@ -179,7 +179,12 @@ def posting_data(markup, job, today, boards):
     if raw_expiry is not None and expiry is None:
         raise boards.InvalidBoardResponse('returned an unreadable posting expiry', 200)
     if isinstance(expiry, datetime):
-        expired = expiry < datetime.now(expiry.tzinfo) if today == date.today() else expiry.date() < today
+        now = now or datetime.now().astimezone()
+        if expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=now.tzinfo)
+        expiry_day = expiry.astimezone(now.tzinfo).date()
+        expired = expiry_day < today or (expiry_day == today == now.date()
+                  and expiry.astimezone(timezone.utc) < now.astimezone(timezone.utc))
     else:
         expired = expiry is not None and expiry < today
     posted = posting_stamp(data.get('datePosted'))
@@ -225,7 +230,7 @@ def posting_data(markup, job, today, boards):
                else ' · '.join(locations)[:300], description='\n'.join(filter(None, sections))[:20000])
 
 
-def read(profile, queries, today, boards, fetch, skip_detail, *, prefs=None, market_turn=None):
+def read(profile, queries, today, boards, fetch, skip_detail, *, prefs=None, market_turn=None, now=None):
     """Return unique findings, per-query totals and one board-read record."""
     deadline = time.monotonic() + RUN_SECONDS
     next_request = 0
@@ -332,7 +337,7 @@ def read(profile, queries, today, boards, fetch, skip_detail, *, prefs=None, mar
             reading['reason'] = reading['reason'] or job['read_reason']
             continue
         try:
-            posting_data(request(job['link'], 'detail'), job, today, boards)
+            posting_data(request(job['link'], 'detail'), job, today, boards, now=now)
         except HTTPError as error:
             if error.code in (404, 410):
                 job['open'] = False

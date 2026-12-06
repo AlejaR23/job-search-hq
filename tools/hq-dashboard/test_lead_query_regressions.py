@@ -29,6 +29,8 @@ def only_enabled(name):
 
 class LeadQueryRegressions(unittest.TestCase):
     def setUp(self):
+        # Tests never see the AI apps installed on this computer (only the fake sign-in).
+        self.enterContext(patch('shutil.which', return_value=None))
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
@@ -65,7 +67,8 @@ class LeadQueryRegressions(unittest.TestCase):
         self.profile['goals']['lanes'][0]['duties'].append(evidence['E-001']['what'])
         row = dict(engine='agent_search', words='reporting analyst', place='Uruguay')
         agent = engines.load('agent_search')
-        with patch.object(agent, 'read', return_value=([], '')) as read:
+        # One connected AI account, so the search agent's provider is clear.
+        with patch.object(agent, 'read', return_value=([], '')) as read,                 patch.object(agent, 'accounts', return_value={'codex'}):
             engines.find(self.profile, plan(row), DAY, self.queue, only_enabled('agent_search'),
                          profile_root=self.root, allowed=shadow.query_guard(self.profile, evidence),
                          agent_allowed=shadow.query_guard(self.profile, evidence, protect_evidence=True))

@@ -530,7 +530,7 @@ def boards_read(result):
 
 def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fetch=None, tracker=None,
         discovery_fetch=None, review_queries=None, review_reads=None, jobicy_pages=None, workday_titles=(),
-        prefs=None, profile_root=None, scoped_sources=False, market_turn=None):
+        prefs=None, profile_root=None, scoped_sources=False, market_turn=None, now=None):
     """Fetch and rank all candidates; return a landing set without importing it."""
     prefs = prefs or preferences.resolve(profile)
     if isinstance(today, str):
@@ -796,7 +796,7 @@ def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fet
             requests = [dict(words=words, place=place) for words in queries for place in prefs.query_places()]
         search_jobs, search_runs, reading = workable.read(
             profile, requests, today, boards, search_fetch or partial(workable.fetch_text, boards=boards),
-            skip_detail, prefs=prefs, market_turn=market_turn)
+            skip_detail, prefs=prefs, market_turn=market_turn, now=now)
         feeds[workable.SOURCE] = ({job['posting_id']: job for job in search_jobs},
                                   {run.get('label', run['query']): run for run in search_runs}, reading)
 
@@ -834,7 +834,7 @@ def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fet
         for name, _, jobs, count, reason in engines.find(
                 profile, plan, today, backlog, options, prefs=prefs, selected_sources=extras,
                 profile_root=profile_root, board_fetch=fetch, stopped=stopped,
-                confirmed_boards=[dict(job, open=True) for job in fetched]):
+                confirmed_boards=[dict(job, open=True) for job in fetched], now=now):
             if name not in extras:
                 continue
             fetched.extend(job for job in jobs if job.get('open') is True)
@@ -950,7 +950,8 @@ def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fet
         counts['landing'] = len(landing)
         save_workday_progress(db, updates, detail_updates, facet_updates)
     workday_read = sum(board_reads[i]['read'] == 'complete' for i in workday)
-    return {'metadata': {'date': day, 'read_at': datetime.now().isoformat(timespec='minutes'), 'profile_id': profile['id'],
+    read_at = prefs.clock.current(now).replace(tzinfo=None).isoformat(timespec='minutes')
+    return {'metadata': {'date': day, 'read_at': read_at, 'profile_id': profile['id'],
                          'profile_revision': profile['revision'], 'counts': counts,
                          'workday': {'read': workday_read, 'total': len(workday),
                                      'continue_tomorrow': len(workday) - workday_read}},
@@ -974,9 +975,11 @@ def main():
         with args.output.open('x', encoding='utf-8') as stream:
             try:
                 profile = profiles.load(args.profile)
-                result = run(profile, boards.fetch_json, args.backlog, date.today(),
+                prefs = preferences.resolve(profile, root=args.profile.parent)
+                now = prefs.clock.current()
+                result = run(profile, boards.fetch_json, args.backlog, now.date(),
                              tracker=args.profile.parent / 'work' / 'applications-tracker.sqlite3',
-                             prefs=preferences.resolve(profile, root=args.profile.parent), profile_root=args.profile.parent)
+                             prefs=prefs, profile_root=args.profile.parent, now=now)
                 if args.mark_landed:
                     result['metadata']['counts']['backlog_waiting'] -= len(result['landing'])
                 stream.write(json.dumps(result, ensure_ascii=False, indent=2) + '\n')

@@ -29,7 +29,7 @@ daily_search = component('daily_search', HERE.parent / 'hq-dashboard')
 recheck = component('recheck')
 stages = component('stages')
 
-MODEL = 'codex-cli'
+MODEL = 'injected'
 PROMPT_VERSION = 'judge-prompt-2'
 SCHEMA_VERSION = 'judge-schema-2'
 RULE_VERSION = 'score-rules-2'
@@ -465,9 +465,10 @@ def posting_hash(posting):
     return _digest([str(posting.get(key) or '') for key in TEXT_FIELDS])
 
 
-def cache_key(posting, profile, evidence_revision, model=MODEL):
+def cache_key(posting, profile, evidence_revision, model=MODEL, settings_fingerprint=None):
     return _digest([posting_hash(posting), posting.get('place_status') or 'ok', profile['id'], profile['revision'],
-                    evidence_revision, model, PROMPT_VERSION, SCHEMA_VERSION, RULE_VERSION, profile.get('work_history')])
+                    evidence_revision, model, PROMPT_VERSION, SCHEMA_VERSION, RULE_VERSION,
+                    profile.get('work_history'), settings_fingerprint])
 
 
 def backlog_posting(storage, job_id, profile_id, backlog):
@@ -664,7 +665,7 @@ def _save(db, record, retire_id=None):
 
 def judge_pending(storage, profile, evidence, today, run_id, complete, limit, dry_run=False, postings=None,
                   jobs=None, deadline=None, backlog=None, usage=None, preview_cache=None, model=MODEL,
-                  read_link=None):
+                  read_link=None, settings_fingerprint=None):
     """Judge waiting jobs within today's budget and return a plain report.
 
     `postings` maps a job id to its posting text; without it use the backlog and saved link reads.
@@ -842,7 +843,7 @@ def judge_pending(storage, profile, evidence, today, run_id, complete, limit, dr
             report['skipped'] += 1
             report['skipped_jobs'].append(named(job, NOT_ENOUGH))
             continue
-        key = cache_key(posting, profile, evidence_revision, model)
+        key = cache_key(posting, profile, evidence_revision, model, settings_fingerprint)
         if current is not None and current['cache_key'] == key:
             reuse(job, current)
             continue
@@ -987,11 +988,17 @@ def main():
         profile = profiles.load(root / 'profile.json')
     except ValueError as error:
         parser.error(str(error))
-    values = settings.load(root, defaults_root=settings.app_root())
+    values = settings.load(root, defaults_root=settings.app_root(), merge_search_engines=True)
     excluded = values['excluded_evidence_ids']
-    # Card 04c: the daily setting picks the AI here too.
-    daily = values['daily_run'] if isinstance(values['daily_run'], dict) else {}
-    engine = daily.get('judge_ai', 'codex')
+    agent = component('agent_search', HERE.parent / 'hq-dashboard' / 'search_engines')
+    accounts = () if values['ai'].get('provider') else agent.accounts(agent.connection(root, profile['id']))
+    prefs = daily_search.preferences.resolve(profile, values, connected_accounts=accounts)
+    engine = prefs.daily_run['judge_ai']
+    if engine is None:
+        parser.error(seam.CHOOSE_PROVIDER)
+    day = prefs.clock.current().date()
+    read_hosts = settings.automatic_read_hosts(root, legacy=prefs.search['sources'] is None)
+    fingerprint = prefs.result_fingerprint(profile, excluded=excluded, read_hosts=read_hosts)
     try:
         model = seam.model_label(engine)
     except ValueError as error:
@@ -1005,10 +1012,11 @@ def main():
             with storage.db:
                 for _, _, step in store.migrations.STEPS:
                     step(storage.db)
-        report = judge_pending(storage, profile, evidence, date.today(), 'manual-' + date.today().isoformat(),
+        report = judge_pending(storage, profile, evidence, day, 'manual-' + day.isoformat(),
                                lambda prompt, schema: seam.complete(prompt, schema, engine=engine),
                                profile['search']['judge_budget'], dry_run=dry_run, jobs=[args.job],
-                               backlog=work / 'search-backlog.sqlite3', usage=work / 'ai-usage.sqlite3', model=model)
+                               backlog=work / 'search-backlog.sqlite3', usage=work / 'ai-usage.sqlite3', model=model,
+                               settings_fingerprint=fingerprint)
     print('Dry run: no judgement was saved.' if dry_run else 'Saved.')
     def evidence_names(item):
         return ', '.join(evidence[key]['title'] or 'Untitled evidence' for key in item['evidence'] if key in evidence)

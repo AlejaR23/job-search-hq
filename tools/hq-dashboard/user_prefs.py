@@ -1,10 +1,14 @@
 """Resolve portable engine preferences while retaining legacy dispatch defaults."""
 from copy import deepcopy
 from collections import defaultdict
+from datetime import date, datetime, time, timedelta, timezone
+from hashlib import sha256
 import importlib.util
+import json
 from pathlib import Path
 import re
 import unicodedata
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 def _component(name):
@@ -27,6 +31,72 @@ LEGACY_AGE = 45
 ARCHIVE_AGE = 60
 DEFAULT_TIMES = ('06:00', '22:00')
 AI_PROVIDERS = ('codex', 'claude')
+
+
+class DailyClock:
+    def __init__(self, daily, legacy_offset=None):
+        self.at = daily.get('at', DEFAULT_TIMES[0])
+        self.explicit_times = 'times' in daily
+        self.times = daily.get('times', list(DEFAULT_TIMES))
+        self.catch_up = daily.get('catch_up', 'latest')
+        self.zone_name = daily.get('timezone', legacy_offset if legacy_offset is not None else 'local')
+        self.zone = None
+        if 'timezone' not in daily and legacy_offset is not None:
+            try:
+                self.zone = datetime.fromisoformat('2000-01-01T00:00:00' + legacy_offset).tzinfo
+                if self.zone is None:
+                    raise ValueError()
+            except (TypeError, ValueError):
+                raise ValueError('timezone_offset must be a UTC offset such as -03:00.') from None
+        elif self.zone_name != 'local':
+            try:
+                self.zone = ZoneInfo(self.zone_name)
+            except (TypeError, ValueError, ZoneInfoNotFoundError):
+                raise ValueError('daily_run.timezone must be local or an IANA timezone.') from None
+        if not self.valid_time(self.at):
+            raise ValueError('The daily start time must look like 06:00.')
+        if (not isinstance(self.times, list) or not all(map(self.valid_time, self.times))
+                or len(set(self.times)) != len(self.times)):
+            raise ValueError('Choose distinct daily search times in HH:MM format.')
+        if self.catch_up != 'latest':
+            raise ValueError('daily_run.catch_up must be latest.')
+
+    @staticmethod
+    def valid_time(value):
+        return isinstance(value, str) and re.fullmatch(r'(?:[01][0-9]|2[0-3]):[0-5][0-9]', value)
+
+    def current(self, instant=None):
+        """Return an aware time in the configured zone. Naive inputs are local wall times."""
+        instant = datetime.now(timezone.utc) if instant is None else instant
+        if instant.tzinfo is None and self.zone is not None:
+            return instant.replace(tzinfo=self.zone)
+        return instant.astimezone(self.zone)
+
+    def schedule(self, review):
+        return sorted(self.times) if review or self.explicit_times else [self.at]
+
+    def slot(self, now, times):
+        wall = now.replace(tzinfo=None)
+        candidates = [datetime.combine(wall.date() - timedelta(days=offset), time.fromisoformat(at))
+                      for at in times for offset in (0, 1)]
+        # On the repeated hour a slot from the first pass stays due after the wall clock rolls back.
+        instant = now.astimezone(timezone.utc)
+        return max((candidate for candidate in candidates if candidate <= wall or (
+            self.zone is not None and now.fold
+            and self.current(candidate).astimezone(timezone.utc) <= instant)), default=None)
+
+    def recorded(self, value):
+        """Read date-only and naive stamps as wall times and convert aware instants."""
+        if not isinstance(value, str):
+            return None
+        try:
+            return self.current(datetime.fromisoformat(value))
+        except ValueError:
+            return None
+
+
+def fingerprint(*values):
+    return sha256(json.dumps(values, sort_keys=True, ensure_ascii=False).encode('utf-8')).hexdigest()
 
 
 def place_key(value):
@@ -85,6 +155,7 @@ class UserPrefs:
             engine.setdefault('markets', {})
             engine.setdefault('locales', {})
         self.daily_run = deepcopy(settings.get('daily_run', {}))
+        self.clock = DailyClock(self.daily_run, settings.get('timezone_offset'))
         self.ai = deepcopy(settings.get('ai', {}))
         self.tracker = deepcopy(settings.get('tracker', {}))
         self.ui = deepcopy(settings.get('ui', {}))
@@ -111,15 +182,24 @@ class UserPrefs:
         self.review.setdefault('rules', [])
         self.recommendations.setdefault('want_weight', 0)
 
-        accounts = set(connected_accounts).intersection(AI_PROVIDERS)
-        self.ai['provider'] = self.ai.get('provider') or (next(iter(accounts)) if len(accounts) == 1 else None)
+        self.ai_accounts_resolved = connected_accounts is not None
+        self.ai['provider'] = ai_provider(self.ai.get('provider'), connected_accounts)
         if self.daily_run.get('judge_ai') is None:
             self.daily_run['judge_ai'] = self.ai['provider']
-        self.daily_run.setdefault('timezone', 'local')
-        self.daily_run.setdefault('times', list(DEFAULT_TIMES))
-        self.daily_run.setdefault('catch_up', 'latest')
+        self.daily_run.setdefault('timezone', self.clock.zone_name)
+        self.daily_run.setdefault('times', self.clock.times)
+        self.daily_run.setdefault('catch_up', self.clock.catch_up)
         self.tracker.setdefault('archive_after_days', ARCHIVE_AGE)
         self.ui.setdefault('language', None)
+
+    def result_fingerprint(self, profile, *, excluded=(), read_hosts=()):
+        schedule = self.clock.schedule(bool(self.search.get('review_queue')))
+        run_policy = [self.daily_run['timezone'], schedule, self.daily_run['catch_up'],
+                      self.daily_run['judge_ai'], self.daily_run.get('judge', 'on'),
+                      self.daily_run.get('recheck', 'on')]
+        return fingerprint(profile, self.search, self.search_engines, self.work_rules, self.goals, self.review,
+                           self.recommendations, run_policy, self.ai, self.no_automatic_read_hosts,
+                           excluded, read_hosts)
 
     def country_code(self, value):
         if isinstance(value, str):
@@ -229,7 +309,12 @@ class UserPrefs:
         }[path]
 
 
-def resolve(profile=None, settings=None, *, root=None, connected_accounts=()):
+def ai_provider(explicit, connected_accounts=()):
+    accounts = set(connected_accounts or ()).intersection(AI_PROVIDERS)
+    return explicit if explicit is not None else next(iter(accounts)) if len(accounts) == 1 else None
+
+
+def resolve(profile=None, settings=None, *, root=None, connected_accounts=None):
     """Accept already loaded inputs, or read the profile and settings of a data root."""
     if root is not None:
         config = _component('hq_settings')

@@ -744,8 +744,10 @@ class ClaudeOption(unittest.TestCase):
                 mock.patch.object(seam, 'run_cli', return_value={'a': 'x'}) as codex:
             self.assertEqual(seam.complete('p', self.SCHEMA, engine='claude'), {'a': 'c'})
             self.assertEqual(seam.complete('p', self.SCHEMA, engine='codex'), {'a': 'x'})
-            self.assertEqual(seam.complete('p', self.SCHEMA), {'a': 'x'}, 'Codex stays the default')
-        self.assertEqual((claude.call_count, codex.call_count), (1, 2))
+            # A real call must name its engine; there is no silent default.
+            with self.assertRaises(seam.AiUnavailable):
+                seam.complete('p', self.SCHEMA)
+        self.assertEqual((claude.call_count, codex.call_count), (1, 1))
         with self.assertRaises(ValueError):
             seam.complete('p', self.SCHEMA, engine='other')
         self.assertEqual((seam.model_label('codex'), seam.model_label('claude')), ('codex-cli', 'claude-cli'))
@@ -818,6 +820,8 @@ class PendingOrder(Base):
         root = self.work.parent
         profile = fixtures.ops_profile()
         (root / 'profile.json').write_text(json.dumps(profile), encoding='utf-8')
+        # The provider is chosen explicitly; the CLI no longer assumes one.
+        (root / 'settings.json').write_text(json.dumps({'ai': {'provider': 'codex'}}), encoding='utf-8')
         job_id = self.ids['Example Co']
         with mock.patch.dict(os.environ, {'JOB_SEARCH_HQ_DATA': str(root)}), \
                 mock.patch.object(sys, 'argv', ['judge.py', '--job', str(job_id)]), \

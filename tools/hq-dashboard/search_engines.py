@@ -294,7 +294,7 @@ def extra_rows(board, queries, fetch, day):
 def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fetch=None, registry=None,
          board_reads=None, jobicy_pages=None, allowed=lambda text, **kwargs: True, stopped=None,
          profile_root=None, agent_http=None, usage=None, run_id=None, agent_feedback=(), agent_allowed=None,
-         prefs=None, selected_sources=None, confirmed_boards=(), market_turn=None):
+         prefs=None, selected_sources=None, confirmed_boards=(), market_turn=None, now=None):
     owner = profile['id']
     prefs = prefs or search.preferences.resolve(profile, {'search_engines': settings})
     selected = set(prefs.effective_sources(NAMES) if selected_sources is None else selected_sources)
@@ -349,14 +349,21 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
             found, reason = [], ''
             root = Path(profile_root) if profile_root is not None else search.settings.data_root()
             try:
+                provider = prefs.ai['provider']
+                if provider is None and not prefs.ai_accounts_resolved:
+                    connection = module.auth.Store(root, owner).connection()
+                    provider = search.preferences.ai_provider(None, module.accounts(connection))
+                if provider is None:
+                    raise module.auth.Stop(module.seam.CHOOSE_PROVIDER)
                 agent_guard = agent_allowed or allowed
-                store = module.auth.Store(root, owner, http=agent_http)
                 ledger = module.Usage(usage or root / 'work' / 'ai-usage.sqlite3', owner,
                                       day, run_id or day.isoformat())
                 if len(queries) > 30 or prefs.search['market_priority']:
                     queries = prefs.rotate_queries(queries, day, turn=market_turn)
                 context = module.context(profile, queries, plan['employers'], list(agent_feedback), agent_guard, prefs=prefs)
-                found, reason = module.read(store, options, ledger, context, agent_guard, search.boards.safe_link, prefs=prefs)
+                found, reason = module.ADAPTERS[provider].read(
+                    root, owner, options, ledger, context, agent_guard, search.boards.safe_link,
+                    prefs=prefs, http=agent_http)
             except module.auth.Stop as error:
                 reason = str(error)
             except (OSError, ValueError, TypeError, sqlite3.Error):
@@ -598,7 +605,7 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
         return search.run(legacy_profile, board_reader, backlog, day, wait=0, review_queries=query_map,
                           review_reads=board_reads, jobicy_pages=jobicy_pages, search_fetch=get_workable,
                           discovery_fetch=get_feed, workday_titles=workday_titles, prefs=prefs, scoped_sources=True,
-                          market_turn=market_turn)
+                          market_turn=market_turn, now=now)
 
     for name in LEGACY:
         reason = skip_reason(name)

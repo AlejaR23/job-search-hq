@@ -103,23 +103,10 @@ def load_component(name):
     return module
 
 
-def _recorded_time(value, site_tz):
-    """Date-only records already name a local day. Move timestamps are UTC."""
-    if not isinstance(value, str):
-        return None
-    try:
-        return datetime.combine(date.fromisoformat(value), datetime.min.time(), site_tz)
-    except ValueError:
-        try:
-            moment = datetime.fromisoformat(value)
-        except ValueError:
-            return None
-        return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).astimezone(site_tz)
-
-
-def stage_history(db, stages, timezone_offset, job_keys):
+def stage_history(db, stages, daily_clock, job_keys):
     """Replay surviving jobs on each recorded local day, returning counts and dated activity."""
-    site_tz = datetime.fromisoformat('2000-01-01T00:00:00' + timezone_offset).tzinfo or timezone.utc
+    if isinstance(daily_clock, str):
+        daily_clock = daily_run.preferences.DailyClock({}, daily_clock)
     stage_ids = {stage['name']: stage['id'] for stage in stages}
     jobs = {job_id: (ref, status, first_seen)
             for job_id, sheet, row, status, first_seen in db.execute(
@@ -129,21 +116,21 @@ def stage_history(db, stages, timezone_offset, job_keys):
     for move_id, job_id, before, after, at in db.execute('SELECT id, job_id, from_status, to_status, at FROM moves'):
         if job_id not in jobs:
             continue
-        moment = _recorded_time(at, site_tz)
+        moment = daily_clock.recorded(at)
         if moment is not None:
             moves[job_id].append((moment, move_id, before, after))
 
     days = defaultdict(list)
     activity = []
     for job_id, (ref, status, first_seen) in jobs.items():
-        seen = _recorded_time(first_seen, site_tz)
-        recorded = sorted(moves.get(job_id, ()))
+        seen = daily_clock.recorded(first_seen)
+        recorded = sorted(moves.get(job_id, ()), key=lambda item: (item[0].astimezone(timezone.utc), item[1]))
         if seen is not None:
             activity.append((seen, 0, dict(key=ref, date=seen.date().isoformat())))
         if recorded:
             first_move = recorded[0]
-            start = min(seen, first_move[0]) if seen is not None else first_move[0]
-            days[start.date()].append((job_id, first_move[2]))
+            start = min(seen.date(), first_move[0].date()) if seen is not None else first_move[0].date()
+            days[start].append((job_id, first_move[2]))
         elif seen is not None:
             days[seen.date()].append((job_id, status))
         for moment, move_id, _, after in recorded:
@@ -163,7 +150,8 @@ def stage_history(db, stages, timezone_offset, job_keys):
             counts[stage_id] += 1
         history.append(dict(date=day.isoformat(), total=len(current),
                             **{stage_id: counts[stage_id] for stage_id in stage_ids.values()}))
-    return history, [event for _, _, event in sorted(activity, key=lambda item: item[:2], reverse=True)]
+    activity.sort(key=lambda item: (item[0].astimezone(timezone.utc), item[1]), reverse=True)
+    return history, [event for _, _, event in activity]
 
 
 def judgement_text(value):
@@ -355,12 +343,23 @@ class App:
             for job in d['jobs']:
                 job['posting'] = dict(state='unknown', since=None, reason='', checked=None)
             tracker_db = self.store_path
+            try:
+                values = hq_settings.load()
+                if not isinstance(values['daily_run'], dict):
+                    values = dict(values, daily_run={})
+                daily_clock = daily_run.preferences.resolve(settings=values).clock
+                now = daily_clock.current()
+                clock_error = False
+            except (OSError, ValueError, KeyError, TypeError):
+                daily_clock = daily_run.preferences.DailyClock({})
+                now = daily_clock.current()
+                clock_error = True
             if tracker_db is not None:
                 store = daily_run.land_search.store
                 with closing(store.Store(tracker_db.as_uri() + '?mode=ro', upgrade=False)) as storage, storage.db:
                     storage.db.execute('BEGIN')
                     d['history'], d['activity'] = stage_history(
-                        storage.db, self.tracker.stages.STAGES, hq_settings.load()['timezone_offset'],
+                        storage.db, self.tracker.stages.STAGES, daily_clock,
                         {job['_id'] for job in d['jobs']})
                     # Pre-check schemas can still supply history. Leave their posting status unknown.
                     columns = store.migrations.columns
@@ -378,14 +377,14 @@ class App:
                             current = {(c['provider'], c['label']) for c in profile['search']['companies']}
                         except (OSError, ValueError, KeyError, TypeError):
                             current = set()
-                        d['stale_boards'] = daily_run.recheck.stale_boards(storage, datetime.now().date(), current=current)
+                        d['stale_boards'] = daily_run.recheck.stale_boards(storage, now.date(), current=current)
             try:
-                config = hq_settings.load()['daily_run']
-                if not isinstance(config, dict):
-                    config = {}
+                if clock_error:
+                    raise ValueError('Daily time settings are invalid.')
+                config = values['daily_run']
                 d['daily_run'] = daily_run.status(self.tracker.XLSX.parent / 'daily-runs.sqlite3',
-                                                  datetime.now(), at=(config.get('times', ['06:00', '22:00']) if self.review_profile(enabled=True)
-                                                      else config.get('at', '06:00')),
+                                                  now, daily_clock=daily_clock,
+                                                  review=bool(self.review_profile(enabled=True)),
                                                   enabled=config.get('enabled', True))
             except (OSError, ValueError, sqlite3.Error, KeyError, TypeError):
                 d['daily_run'] = dict(state='failed', tone='r',
@@ -574,9 +573,17 @@ def handler(app):
             if not owner:
                 return self.send(404, {'error': 'Search agent settings are unavailable for this profile.'})
             store = agent_search.auth.Store(ROOT, owner, http=getattr(app, 'agent_http', None))
-            options = hq_settings.load(ROOT, defaults_root=APP)['search_engines'].get('agent_search', {})
             payload = payload or {}
             try:
+                if action == 'provider':
+                    if 'provider' not in payload:
+                        raise ValueError('Choose Automatic, Codex or Claude.')
+                    with app.auth_lock:
+                        hq_settings.load(ROOT, defaults_root=APP)
+                        hq_settings.save_ai_provider(ROOT, payload['provider'])
+                values = hq_settings.load(ROOT, defaults_root=APP)
+                options = values['search_engines'].get('agent_search', {})
+                explicit = values['ai'].get('provider')
                 if action == 'key':
                     store.set_key(payload.get('key'))
                 elif action == 'preferences':
@@ -597,11 +604,18 @@ def handler(app):
                 elif action == 'models':
                     models = agent_search.listed_models(store)
                     return self.send(200, {'models': models, 'note': agent_search.SEARCH_ONLY
-                                          if models and not any(model in agent_search.PRICES for model in models) else ''})
-                return self.send(200, {**store.view(), 'enabled': agent_search.enabled(options),
-                                       'priced_models': list(agent_search.PRICES)})
-            except agent_search.auth.Stop as error:
+                                          if any(model not in agent_search.CodexAgent.priced_models for model in models) else ''})
+                accounts = agent_search.accounts(agent_search.connection(ROOT, owner)) if explicit is None else ()
+                provider = daily_run.preferences.ai_provider(explicit, accounts)
+                return self.send(200, {**(store.view() if provider != 'claude' else {}),
+                                       'provider': provider, 'explicit_provider': explicit,
+                                       'enabled': agent_search.enabled(options),
+                                       'claude_model': options.get('claude_model', agent_search.ClaudeAgent.models[0]),
+                                       'priced_models': list(agent_search.CodexAgent.priced_models)})
+            except (agent_search.auth.Stop, ValueError) as error:
                 return self.send(400, {'error': str(error)})
+            except OSError:
+                return self.send(400, {'error': 'Could not read or save AI settings.'})
 
         def do_GET(self):
             if not self.valid_host():
@@ -625,8 +639,9 @@ def handler(app):
                     profile = daily_run.daily_search.profiles.load(ROOT / 'profile.json')
                     if profile['id'] != owner or not profile['search']['review_queue']:
                         return self.send(404, {'error': 'The review list is unavailable.'})
+                    day = daily_run.preferences.resolve(profile, root=ROOT).clock.current().date()
                     return self.send(200, daily_run.ai_shadow.review(ROOT / 'work' / 'search-backlog.sqlite3', owner,
-                                                                     profile=profile))
+                                                                     profile=profile, day=day))
                 if self.path in ('/', '/index.html'):
                     return self.send(200, (HERE / 'pc-index.html').read_bytes(), 'text/html; charset=utf-8')
                 if self.path == '/api/data':
@@ -734,7 +749,8 @@ def handler(app):
                                      '/api/to-review/answer', '/api/to-review/filter', '/api/to-review/restore',
                                      '/api/ai/cv-trim/preview', '/api/ai/cv-trim/apply',
                                      '/api/agent-settings/key', '/api/agent-settings/preferences',
-                                     '/api/agent-settings/authorize', '/api/agent-settings/sign-out'):
+                                     '/api/agent-settings/authorize', '/api/agent-settings/sign-out',
+                                     '/api/agent-settings/provider'):
                     return self.send(404)
                 if content_type != 'application/json':
                     return self.send(415)
@@ -756,17 +772,18 @@ def handler(app):
                             profile = daily_run.daily_search.profiles.load(ROOT / 'profile.json')
                             if profile['id'] != owner or not profile['search']['review_queue']:
                                 return self.send(404, {'error': 'The review list is unavailable.'})
+                            now = daily_run.preferences.resolve(profile, root=ROOT).clock.current()
                             if self.path.endswith('/restore'):
-                                answer = daily_run.ai_shadow.restore_review(queue, profile, payload.get('identity'))
+                                answer = daily_run.ai_shadow.restore_review(queue, profile, payload.get('identity'), now.date())
                             elif payload.get('choice') == 'yes':
                                 with app.tracker.LOCK, app.tracker.workbook_lock(app.tracker.XLSX):
                                     answer = daily_run.ai_shadow.answer_review(
                                         queue, owner, payload.get('identities'), 'yes',
-                                        xlsx=app.tracker.XLSX, profile=profile)
+                                        xlsx=app.tracker.XLSX, profile=profile, now=now)
                             else:
                                 answer = daily_run.ai_shadow.answer_review(
                                     queue, owner, payload.get('identities'), payload.get('choice'),
-                                    payload.get('reason', ''), profile=profile)
+                                    payload.get('reason', ''), profile=profile, now=now)
                     except LookupError as error:
                         return self.send(404, {'error': str(error)})
                     except ValueError as error:

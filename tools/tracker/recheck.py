@@ -2,7 +2,7 @@
 # Card 03: closing and re-check.
 import argparse
 from contextlib import closing
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from functools import cache
 import importlib.util
 import json
@@ -156,11 +156,17 @@ def record_board_reads(db, run_id, today, read_at, reads):
                      row['rows'], row.get('reason', '')[:200], read_at) for row in reads])
 
 
-def recheck(storage, snapshot, today, run_id, link_check, backlog=None, dry_run=False, budget_seconds=600):
+def recheck(storage, snapshot, today, run_id, link_check, backlog=None, dry_run=False, budget_seconds=600,
+            *, daily_clock=None):
     deadline = time.monotonic() + budget_seconds
     today = snapshot['metadata']['date']
     read_at = snapshot['metadata'].get('read_at') or today + 'T06:00'
-    observed_at = datetime.fromisoformat(read_at)
+    def instant(value):
+        if daily_clock is None:
+            return datetime.fromisoformat(value)
+        return daily_clock.recorded(value).astimezone(timezone.utc)
+
+    observed_at = instant(read_at)
     profile = snapshot['metadata']['profile_id']
     db = storage.db
     report = dict(dry_run=dry_run, checked=0, seen=0, missed=0, closed=[], reopened=[],
@@ -386,7 +392,8 @@ def recheck(storage, snapshot, today, run_id, link_check, backlog=None, dry_run=
                 continue
             prior = [r for r in history(job_id, pid) if r['kind'] == 'board' and r['observation'] in ('missed', 'closed_text')]
             last = prior[0] if prior else None
-            counted = not last or (last['date'] != today and observed_at - datetime.fromisoformat(last['at'] or last['date'] + 'T06:00') >= timedelta(hours=18))
+            counted = not last or (last['date'] != today and
+                                   observed_at - instant(last['at'] or last['date'] + 'T06:00') >= timedelta(hours=18))
             observation, detail, state = link_result(job_id, pid, False)
             if results[(job_id, pid)][0] == 'error':
                 continue
@@ -428,7 +435,7 @@ def recheck(storage, snapshot, today, run_id, link_check, backlog=None, dry_run=
                         job.pop('missed_at', None)
                     elif board['read'] == 'complete' and not board['duplicate']:
                         last = job.get('missed_at')
-                        if not last or observed_at - datetime.fromisoformat(last) >= timedelta(hours=18):
+                        if not last or observed_at - instant(last) >= timedelta(hours=18):
                             job['missed_days'] = sorted(set(job.get('missed_days', [])) | {today})
                             job['missed_at'] = read_at
                             if len(job['missed_days']) >= 2:
@@ -467,8 +474,11 @@ def main():
     args = parser.parse_args()
     dry_run = not args.apply or args.dry_run
     settings = component('hq_settings', HERE.parent / 'hq-dashboard')
+    preferences = settings.preference_module()
     store = component('store')
-    work = settings.data_root() / 'work'
+    root = settings.data_root()
+    clock = preferences.resolve(settings=settings.load(root, defaults_root=settings.app_root())).clock
+    work = root / 'work'
     target = work / 'applications-tracker.sqlite3'
     if not target.is_file():
         parser.error('The tracker database does not exist. Migrate the workbook first.')
@@ -480,7 +490,9 @@ def main():
             with storage.db:
                 for _, _, step in store.migrations.STEPS:
                     step(storage.db)
-        report = recheck(storage, snapshot, snapshot['metadata']['date'], 'manual-' + snapshot['metadata']['date'], link_status, backlog=work / 'search-backlog.sqlite3', dry_run=dry_run)
+        day = snapshot['metadata']['date']
+        report = recheck(storage, snapshot, day, 'manual-' + day, link_status,
+                         backlog=work / 'search-backlog.sqlite3', dry_run=dry_run, daily_clock=clock)
     print(f"{report['checked']} jobs checked.")
     for group in ('closed', 'reopened', 'not_checked', 'errors'):
         for item in report[group]:
