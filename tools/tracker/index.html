@@ -1146,7 +1146,7 @@ function clearFilters(){Object.assign(S,{sheets:[],regions:[],bands:[],stages:[]
 
 /* ---------- theme (kept outside the data section: the PC build replaces that section) ---------- */
 function toggleTheme(){
- const cur=document.documentElement.dataset.theme||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light");
+ const cur=document.documentElement.dataset.theme==="light"?"light":"dark";
  const next=cur==="dark"?"light":"dark";
  document.documentElement.dataset.theme=next;
  try{localStorage.setItem("hqTheme",next)}catch(e){}
