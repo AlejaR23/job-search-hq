@@ -1,0 +1,49 @@
+# Existing literals grouped by file, category and reviewed reason.
+# Columns: path, category, reason, space-separated occurrence fingerprints.
+tools/hq-dashboard/ai_shadow.py	day-window	Inclusive feedback range and previous-run calendar arithmetic.	a7c-e29-87b-5b5-989-8a6-749-194 c1d-552-c59-7c6-c8a-553-e35-fd7 5e9-245-a7e-76a-e9e-71e-def-714 697-04c-c82-606-5b2-5c6-840-44f 697-04c-c82-606-5b2-5c6-840-44f
+tools/hq-dashboard/ai_shadow.py	day-window	Validation bound for the replay day count.	7c3-f82-357-825-d7b-71a-1d5-70a
+tools/hq-dashboard/browser_read.py	host	Local-only browser worker address.	10c-177-862-db7-aa2-39a-7a0-c1b
+tools/hq-dashboard/cv_layout.py	host	Existing code-host link recognition in document layout.	aca-7e7-353-db1-c3b-db6-c5b-94c
+tools/hq-dashboard/daily_search.py	day-window	Existing Workday facet refresh interval.	972-3ce-72f-b70-510-59c-cf9-218
+tools/hq-dashboard/discovery_sources.py	day-window	Existing lifetime of employer-confirmation misses.	63d-15b-bc2-ae4-fd8-57c-ede-6ff
+tools/hq-dashboard/discovery_sources.py	host	Discovery provider endpoints, attribution and pacing keys.	3a3-fe7-637-fc9-345-a37-34f-fa2 8c8-eda-ea7-0e9-4a4-5f6-424-2d9 555-0bf-18c-38a-554-5be-d05-bdb 467-48b-575-a15-ec8-750-c0c-9b6 25b-31c-46c-7ed-5f8-4a9-257-737
+tools/hq-dashboard/docx_export.py	country	Document label overlaps an ISO code.	d22-2ac-1ba-731-21c-0cc-f88-1b9
+tools/hq-dashboard/docx_export.py	host	Existing code-host link recognition in document export.	b8e-441-c3b-c92-f16-0b0-133-576
+tools/hq-dashboard/hq_settings.py	day-window	Existing archive-age default used during settings validation.	953-0b1-3de-f40-cdf-e2d-64e-5b2
+tools/hq-dashboard/job_search.py	day-window	Existing Workday ordering margin.	5e7-ca8-597-f1b-583-c0c-b63-8f8
+tools/hq-dashboard/job_search.py	host	Built-in board API endpoints and request validation.	82b-7de-d0f-0af-93f-b57-f1a-60a a79-825-3fd-4b3-018-26c-826-dd2 599-48d-f0b-d22-342-c46-b82-078 6d2-2c1-80b-8c2-704-6a8-6b8-c9e 90b-dfa-caa-884-3cf-1ee-86c-982 eb8-d45-9cb-54f-aff-ecd-941-f24 7dc-c9e-1fb-446-0ad-cdc-ccc-b08 196-b96-2f9-ea4-600-23e-de1-c1e
+tools/hq-dashboard/lead_policy.py	clock-time	Zero UTC offset for parsing UTC ISO timestamps.	ce9-f9d-c6f-9eb-dad-78c-85e-880
+tools/hq-dashboard/lead_ranker.py	day-window	Existing urgency thresholds and recent-exposure interval.	d0f-19f-fbc-741-1de-c69-1cc-48e 837-36f-307-524-9bd-f0d-665-067 4da-a3e-f3c-f99-321-4c7-c8a-49e c38-3ed-323-a13-aed-729-aa6-adb 094-a5f-b3d-e52-211-fd8-1c8-449
+tools/hq-dashboard/lead_ranker.py	day-window	Existing recent-exposure interval for recommendations.	29c-0dd-94f-0fe-751-221-8bb-e33
+tools/hq-dashboard/link_fetch.py	host	Link validation and routing for supported job-board providers.	938-e5e-b23-bc9-189-4c2-ca3-439 4b3-d41-ffd-a1d-938-e6c-dc1-744 4e8-432-fcc-2e9-c2f-366-5c1-7a6 11f-863-323-f6d-8a4-b62-7d4-74a a5f-fe8-c38-0bd-266-64a-b44-824 232-63e-a3f-0bc-e8b-7ff-123-f1e f09-5c1-033-90c-5da-469-3f6-584 14e-35b-505-378-b9b-632-99a-74c 7d1-0ee-e5f-f66-158-649-66e-e6e ec0-276-e63-d35-8cf-661-c87-113 313-0d7-d72-7cd-f65-e47-95e-583 4a4-a00-47e-20d-da1-00d-f26-151
+tools/hq-dashboard/link_fetch.py	host	Structured-data vocabulary identifier.	ca4-f90-6ea-92c-c55-b49-43a-90d
+tools/hq-dashboard/pc_files.py	country	Document labels overlap ISO codes.	7d1-b17-3f1-077-b61-d75-2f0-775 f26-bab-a67-619-a8c-dc5-85d-afa
+tools/hq-dashboard/port_tracker.py	host	Existing CDN references in the page build.	d6f-3d8-af5-12b-b28-d21-30e-e33 1f8-5cc-56b-a4b-671-a9e-8f7-850
+tools/hq-dashboard/search_engines.py	day-window	Existing rediscovery hold for failed employer boards.	4d0-cd5-5cf-995-d04-5d1-f0a-37a
+tools/hq-dashboard/search_engines.py	host	Built-in careers endpoints, link construction and transport routing.	c9f-c45-1f2-3e1-6dc-615-f0a-280 ef4-a2c-e4b-edd-bde-024-bc7-f3c 28a-88d-c42-c6d-298-7f8-d4f-60e 01e-a4d-858-7ea-f83-fe4-408-5ab 2fe-399-1b6-0f3-19c-3b8-83c-5df 091-042-02f-562-26c-389-d24-98e 704-5b6-246-b7b-f6f-c77-25e-e52 680-2bd-c0e-d6e-e59-7b6-2b9-e86 9e0-9a4-71d-f17-13a-529-47f-9b7 c2f-633-a33-dbe-6b6-7cf-223-d39 fb2-da8-740-367-6fb-ce7-221-7f1 29f-404-0a7-9df-cdf-ffd-d21-2b6 2e6-592-151-cab-0ea-e50-727-0c4 cde-afd-40c-7e2-d7b-262-4a7-025 9a6-38f-d20-876-a6f-317-0b2-b00 2fb-1dc-599-8d2-990-160-593-d81
+tools/hq-dashboard/search_engines/adzuna.py	host	Built-in API endpoint for this provider adapter.	6a7-0e0-173-3e6-5b1-efc-d29-133
+tools/hq-dashboard/search_engines/agent_auth.py	clock-time	Zero UTC offset for parsing provider expiration timestamps.	db0-47e-0f4-101-030-b2d-b8a-13f
+tools/hq-dashboard/search_engines/agent_auth.py	host	Provider authentication endpoints and local callback binding.	2bf-5ac-b67-e20-c9b-864-e01-6ba b71-bd3-b1f-6f8-689-b62-e9f-7e1 cc3-b1d-234-eed-d9c-1c7-f47-d99
+tools/hq-dashboard/search_engines/agent_search.py	day-window	Lower bound excludes publication dates in the future.	2ee-223-369-803-fb6-1f6-693-0cc
+tools/hq-dashboard/search_engines/agent_search.py	model	Existing provider model default, price keys and supported aliases.	c0d-a9e-8aa-ca2-3a3-671-3d0-5a9 206-13b-272-2fd-a0b-a96-5d5-8f1 a71-598-934-13e-f6a-386-c68-490 e83-b99-35d-bd5-f49-b21-855-668 d8c-a61-423-a52-472-7e3-e5a-df0 c92-e55-a99-263-52d-683-887-8e5
+tools/hq-dashboard/search_engines/arbeitnow.py	host	Built-in API endpoint for this provider adapter.	aeb-127-4dd-94f-da6-2b5-f7c-a45
+tools/hq-dashboard/search_engines/careerjet.py	host	Built-in API endpoint for this provider adapter.	d44-24b-202-fe4-667-4aa-505-6ed
+tools/hq-dashboard/search_engines/careers_page.py	host	Board endpoints and host classification for aggregator and employer URLs.	887-492-276-6a4-f74-14e-e32-b2d 090-a94-9ff-afe-beb-647-69e-1ad 0ed-276-dd0-211-2b8-a2d-a6a-a2d 753-5ef-343-d86-6e8-ef7-4ea-823 f31-c87-1eb-c06-1b0-a33-0d2-412 396-2df-4d8-9d1-a46-842-be0-309 8ee-fa8-b77-e1c-474-887-332-b6f 945-53a-c6a-2ef-99f-7ec-be2-a01 283-02e-d88-83d-080-8ba-b44-ddc 908-e38-61e-4ef-31f-f62-74a-012 824-f59-8bc-cb5-d3d-618-75b-f4d 1a0-c46-0c6-fc9-08f-dff-668-a47 535-df0-ebc-e2f-e46-046-5fb-6f6 391-f5c-d5c-7bf-298-1e0-629-ad6 498-7b5-4f8-f90-067-846-570-890 bbf-2db-fac-4df-2be-9ff-d90-52b 1b1-a35-fa9-f22-e70-493-394-f33 d04-7f1-d78-01b-eb1-885-2bb-ea9 b86-6a3-059-20b-6b9-14d-1a6-91a 00d-2b8-8bd-ef9-7ba-229-48b-736 354-5ab-0fd-646-7dc-c15-2e6-e2d 15c-f30-d8a-b02-df1-13f-c01-ce5 0cc-10a-9c9-dea-c09-e2b-e76-85e 727-825-738-058-489-29d-44a-d8a 37e-f09-c90-9c1-41b-b7c-7f8-b91 f51-83b-c2c-194-5ab-f9e-62e-70f 283-356-285-a78-11a-6df-1be-d9d 56d-e1d-017-d70-4a4-a5e-232-0ac df8-90e-fea-046-3fb-0f4-9b8-9ec df1-759-4c6-c7a-632-7fa-6f2-456 fb9-f93-16f-d17-9c1-ec3-f13-b77
+tools/hq-dashboard/search_engines/jobsdato.py	host	Provider endpoint and provider-specific posting URL pattern.	eaa-a94-dca-670-1f9-957-322-037 315-0e5-e1f-902-21f-7d2-78c-098
+tools/hq-dashboard/search_engines/jooble.py	host	Built-in API endpoint for this provider adapter.	6cd-08a-02a-2f7-e49-ddf-f9a-455
+tools/hq-dashboard/search_engines/linkedin.py	host	Provider-specific alert URL recognition and link cleanup.	e83-578-a94-cb5-e5f-21c-a51-b16 a71-599-409-398-5a7-499-723-0f8
+tools/hq-dashboard/search_engines/remoteok.py	host	Built-in API endpoint for this provider adapter.	f3f-3f7-196-11a-185-bcd-4d6-528
+tools/hq-dashboard/search_engines/remotive.py	host	Built-in API endpoint for this provider adapter.	5d8-7b9-f07-1ff-97d-53e-df8-3e9
+tools/hq-dashboard/search_engines/rss_feeds.py	host	Atom XML namespace identifier.	25c-4cb-f68-aa4-6fa-e7c-eb3-8d6
+tools/hq-dashboard/search_engines/web_search.py	host	Built-in API endpoint for this provider adapter.	a73-082-16b-39b-3ee-04a-7a7-1fd
+tools/hq-dashboard/search_profile.py	host	Workday hostname validation.	f7c-5d9-bdc-dc9-24a-316-907-111
+tools/hq-dashboard/server.py	day-window	Timestamp slice width for a displayed date.	25b-4ae-8dd-c32-494-f0b-da2-18b
+tools/hq-dashboard/server.py	host	Local server binding and local URL display.	10c-550-261-940-7f9-78c-f37-b07
+tools/hq-dashboard/workable_search.py	host	Provider endpoint and same-host request and redirect validation.	d03-8e4-c06-0c5-7ea-b32-2a4-c3b 7fe-5b4-18c-b82-4f6-adc-8b8-df4 93a-84f-071-60e-bee-fef-d7b-757
+tools/parity/parity.py	host	Existing demonstration URL used by the parity command.	719-3a2-476-51c-366-612-a16-25e
+tools/tracker/daily_run.py	day-window	Single-day steps when reconstructing the schedule.	0dd-92c-1ff-625-da4-d92-aee-a64 173-2d1-3b3-b09-0f2-bb8-8ac-027
+tools/tracker/judge.py	day-window	Existing retry backoff and its nonnegative lower bound.	a7e-db5-174-5b3-cd1-c05-22a-53d 73b-a32-be4-297-e43-49b-055-b50
+tools/tracker/recheck.py	clock-time	Legacy default for stored board records with no read timestamp.	c31-e7a-247-818-062-bff-6d0-d0e 0fb-40b-6a2-340-598-35e-fc1-b45
+tools/tracker/recheck.py	day-window	Existing stale-board reporting threshold.	a9a-388-b48-e79-3bd-b1b-6b8-049
+tools/tracker/recheck.py	host	Provider-specific automatic link-check restriction.	dfd-875-609-01a-a58-f47-4a1-f94 d92-79b-ef3-01e-6a1-5e3-429-a5d
+tools/tracker/server.py	host	Local server binding and local URL display.	1c8-824-239-720-a82-52f-793-51c adb-a08-f64-529-c3c-d38-b52-9d1

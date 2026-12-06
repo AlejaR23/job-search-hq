@@ -15,6 +15,10 @@
 <!-- Did you change what any count, tile or chart means? If yes, say so here and why. The owner decides. -->
 -
 
+## User choices
+
+Does this change add a fixed value (country, language, time, day window, host, model) that should be a user choice?
+
 ## Not touched
 - [ ] No `*.py` backend, workflow, requirements, license, evidence or rules files
 - [ ] No real data, passwords, tokens or `.env` files

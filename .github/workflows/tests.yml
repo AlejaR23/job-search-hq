@@ -13,6 +13,7 @@ jobs:
       - run: pip install --require-hashes -r requirements.txt
       - run: pip install playwright
       - run: python -m playwright install webkit
+      - run: python tools/check_constants.py
       - run: python tools/hq-dashboard/port_tracker.py --backend pc
       - run: python -I tools/hq-dashboard/test_s9_lead_policy.py
       - run: python -I tools/tracker/test_s9_judge.py
@@ -34,6 +35,7 @@ jobs:
       - run: python -I tools/hq-dashboard/test_search_profile.py
       - run: python -I tools/hq-dashboard/test_user_prefs.py
       - run: python -I tools/hq-dashboard/test_generic_sources_markets.py
+      - run: python -I tools/hq-dashboard/test_two_profiles.py
       - run: python -I tools/hq-dashboard/test_posting_age.py
       - run: python -I tools/hq-dashboard/test_posting_text.py
       - run: python -I tools/hq-dashboard/test_daily_search.py
