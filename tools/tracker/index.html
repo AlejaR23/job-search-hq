@@ -1575,7 +1575,7 @@ function overview(js){const C=counts(js);
    <div class="chart-switch" data-active="${overviewChart}" role="group" aria-label="Chart switcher">
     <span class="chart-switch-thumb" aria-hidden="true"></span>
     ${OVERVIEW_CHARTS.map(({id,label},i)=>{
-     const icon=id==="sankey"
+     const icon=id==="summary"
       ?`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h5c3.5 0 3.5 4 7 4h6"/><path d="M3 12h6c3 0 3 6 6 6h6"/><path d="M3 18h5c3.5 0 3.5-4 7-4h6"/></svg>`
       :`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 16c2.5-6.5 4.5-6.5 6.5-1.5s4 4 6-3.5c1.2-4.5 3-4.5 5.5-5"/><path d="M3 20h18" opacity=".55"/></svg>`;
      return`<button class="chart-dot chart-switch-btn" type="button" data-chart-index="${i}" aria-label="Show ${label}" aria-controls="chart-${id}" aria-current="${i===overviewChart}">${icon}</button>`;
