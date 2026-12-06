@@ -73,7 +73,7 @@ class Transport:
         self.blocked, self.last = blocked, {}
         self.read_disallowed = read_disallowed
 
-    def __call__(self, method, url, body=None, *, headers=None):
+    def __call__(self, method, url, body=None, *, headers=None, retry_rate_limits=False):
         domain = careers.host(url)
         if domain in self.blocked:
             raise ReadStopped(self.blocked[domain])
@@ -93,6 +93,8 @@ class Transport:
             raise ReadStopped('The service could not be read.') from None
         except HTTPError as error:
             code = error.code
+            if code == 429 and retry_rate_limits:
+                raise
             error.close()
             reason = f'The service returned HTTP {code}.'
             if code in (401, 403, 429):
@@ -167,9 +169,11 @@ def public_hits(rows, options, name):
 
 def queries_for(name, plan, profile):
     rows = [row for row in plan['queries'] if row['engine'] == name]
-    if not rows:
-        rows = plan['queries'] or native_plans(profile)
-    return list({(row['words'], row['place']): row for row in rows}.values())
+    unique = {}
+    for row in [*(rows or plan['queries']), *native_plans(profile)]:
+        key = (row['words'].casefold(), row['place'].casefold())
+        unique.setdefault(key, row)
+    return list(unique.values())
 
 
 def board_key(board):
@@ -284,10 +288,15 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
          board_reads=None, jobicy_pages=None, allowed=lambda text, **kwargs: True, stopped=None,
          profile_root=None, agent_http=None, usage=None, run_id=None, agent_feedback=(), agent_allowed=None):
     owner = profile['id']
+
+    def permitted_queries(name):
+        return [row for row in queries_for(name, plan, profile)
+                if allowed(row['words']) and (not row['place'] or allowed(row['place']))]
+
     if registry is not None:
         results = []
         for name, reader in registry.items():
-            jobs = reader(queries_for(name, plan, profile))
+            jobs = reader(permitted_queries(name))
             results.append((name, '', jobs, len(jobs), ''))
         return results
     api = api or api_request
@@ -311,8 +320,7 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
                 reason = 'The API key, account ID or supported provider setting is missing.'
             batches.append((name, '', [], 0, reason))
             continue
-        queries = [row for row in queries_for(name, plan, profile)
-                   if allowed(row['words']) and (not row['place'] or allowed(row['place']))]
+        queries = permitted_queries(name)
         if name == 'agent_search':
             found, reason = [], ''
             root = Path(profile_root) if profile_root is not None else search.settings.data_root()
@@ -455,7 +463,7 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
 
     legacy_transport = Transport(api, 0.3 if api is api_request else 0, 450, 12, blocked)
 
-    def public_read(fetch, method, url, *args, **kwargs):
+    def public_read(fetch, method, url, *args, retry_rate_limits=False, **kwargs):
         if read_disallowed(url):
             raise ReadStopped(links.READ_DISALLOWED_REASON)
         domain = careers.host(url)
@@ -465,6 +473,8 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
             return fetch(method, url, *args, **kwargs)
         except HTTPError as error:
             code = error.code
+            if code == 429 and retry_rate_limits:
+                raise
             error.close()
             if code in (401, 403, 429):
                 blocked[domain] = f'The site blocked access (HTTP {code}).'
@@ -473,9 +483,10 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
 
     direct_api = partial(public_read, Transport(api, 0.3 if api is api_request else 0, 100, 10, blocked))
 
-    def get_board(method, url, body=None):
+    def get_board(method, url, body=None, *, transport=legacy_transport, retry_rate_limits=False):
+        fetch = board_fetch or partial(transport, retry_rate_limits=retry_rate_limits)
         try:
-            return public_read(board_fetch or legacy_transport, method, url, body)
+            return public_read(fetch, method, url, body, retry_rate_limits=retry_rate_limits)
         except ReadStopped as error:
             raise search.boards.BoardReadError(str(error)) from None
 
@@ -487,6 +498,12 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
             return public_read(api, method, url, timeout=max(1, deadline - time.monotonic()))
         return public_read(search.discovery.fetch_json, method, url, deadline=deadline, boards=search.boards)
 
+    workday_module = load('workday')
+    workday_transport = Transport(api, workday_module.PACE if api is api_request else 0, workday_module.CAP,
+                                  workday_module.TIMEOUT, blocked)
+    get_workday = partial(get_board, transport=workday_transport, retry_rate_limits=True)
+    workday_titles = [title for title in search.lane_queries(profile, ('titles',)) if allowed(title)]
+
     def legacy(name, queries):
         module = load(name)
         companies = []
@@ -495,13 +512,11 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
             companies = [board for board in configured if (board['provider'] == 'workday') == (name == 'workday')]
             if not companies:
                 return [(name, '', [], 0, 'No starting boards are configured for this engine.')]
-            transport = Transport(api, module.PACE if api is api_request else 0, module.CAP, module.TIMEOUT, blocked)
-
-            def board_reader(method, url, body=None):
-                try:
-                    return public_read(board_fetch or transport, method, url, body)
-                except ReadStopped as error:
-                    raise search.boards.BoardReadError(str(error)) from None
+            if name == 'workday':
+                board_reader = get_workday
+            else:
+                transport = Transport(api, module.PACE if api is api_request else 0, module.CAP, module.TIMEOUT, blocked)
+                board_reader = partial(get_board, transport=transport)
 
         legacy_profile = dict(profile, search=dict(profile['search'], companies=companies))
         query_map = {}
@@ -511,15 +526,14 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
             query_map[name] = [row['words'] for row in queries]
         return search.run(legacy_profile, board_reader, backlog, day, wait=0, review_queries=query_map,
                           review_reads=board_reads, jobicy_pages=jobicy_pages, search_fetch=get_workable,
-                          discovery_fetch=get_feed)
+                          discovery_fetch=get_feed, workday_titles=workday_titles)
 
     for name in LEGACY:
         if not enabled(settings, name):
             batches.append((name, '', [], 0, 'This engine is switched off.'))
             continue
         module = load(name)
-        queries = [row for row in queries_for(name, plan, profile)
-                   if allowed(row['words']) and (not row['place'] or allowed(row['place']))]
+        queries = permitted_queries(name)
         try:
             result = module.read(legacy, queries, options_for(settings, name))
         except (OSError, ValueError, KeyError, TypeError):
@@ -545,7 +559,9 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
             if provider in search.profiles.PROVIDERS:
                 readings = []
                 scoped = dict(profile, search=dict(profile['search'], companies=[board]))
-                result = search.run(scoped, get_board, backlog, day, wait=0, review_queries={}, review_reads=readings)
+                board_reader = partial(get_board, retry_rate_limits=True) if provider == 'workday' else get_board
+                result = search.run(scoped, board_reader, backlog, day, wait=0, review_queries={},
+                                    review_reads=readings, workday_titles=workday_titles)
                 _, _, jobs, count, reason = result[0]
                 reading = readings[0]
                 answered = reading['read'] in ('complete', 'partial') and reading.get('http_status', 200) in (None, 200)
@@ -553,7 +569,7 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
                 if board_reads is not None and answered:
                     board_reads.extend(readings)
             else:
-                jobs, count = extra_rows(board, queries_for('careers_page', plan, profile), direct_api, day)
+                jobs, count = extra_rows(board, permitted_queries('careers_page'), direct_api, day)
                 answered, reason = True, ''
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             answered, count, jobs = False, 0, []
