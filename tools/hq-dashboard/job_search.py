@@ -40,8 +40,6 @@ WORKDAY_LARGE_BOARD = 2000
 WORKDAY_REVIEW_PAGE_LIMIT = 40
 WORKDAY_TITLE_PROBE_LIMIT = 8
 WORKDAY_ORDER_MARGIN_DAYS = 7
-STOP_WORDS = {'the', 'and', 'or', 'for', 'with', 'jobs', 'job', 'roles', 'role', 'to', 'in', 'a', 'an'}
-
 
 def now():
     return datetime.now(timezone.utc).isoformat(timespec='seconds')
@@ -57,6 +55,9 @@ def load_component(name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+posting_text = load_component('posting_text')
 
 
 def configured_sources():
@@ -100,8 +101,8 @@ def validate(payload):
     return {'query': query.strip(), 'location': location.strip(), 'remote': remote}
 
 
-def keywords(query):
-    return tuple(dict.fromkeys(t for t in re.findall(r'[\w+#.-]{2,}', query.casefold()) if t not in STOP_WORDS))[:30]
+def keywords(query, languages=()):
+    return posting_text.keywords(query, languages)
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -244,13 +245,9 @@ def retry_after(value):
         return None
 
 
-def workday_date(value, today):
-    posted = clean_text(value, 100).casefold()
-    days = re.fullmatch(r'posted (\d+) days? ago', posted)
-    count = int(days[1]) if days else {'posted today': 0, 'posted yesterday': 1}.get(posted)
-    if count is None or not 0 <= count < min(36501, today.toordinal()):
-        return ''
-    return (today - timedelta(days=count)).isoformat()
+def workday_date(value, today, languages=()):
+    posted = posting_text.relative_day(clean_text(value, 100), today, languages)
+    return posted.isoformat() if posted else ''
 
 
 def country_facet(facets, countries, aliases=None):
@@ -407,6 +404,7 @@ def workday_rows(source, url, fetch, detail_match, today, home_first,
     known_links = known_links or {}
     today = today or date.today()
     prefs = prefs or load_component('user_prefs').resolve()
+    languages = prefs.search['posting_languages']
     window = prefs.posting_age_days('review' if review else 'legacy')
     cutoff = (today - timedelta(days=window)).isoformat()
     stop_before = (today - timedelta(days=window + WORKDAY_ORDER_MARGIN_DAYS)).isoformat()
@@ -558,8 +556,9 @@ def workday_rows(source, url, fetch, detail_match, today, home_first,
         if not place:
             place = raw.get('locationsText', '')
         remote = info.get('remoteType')
-        if isinstance(remote, str) and 'remote' in remote.casefold() and 'remote' not in str(place).casefold():
+        if isinstance(remote, str) and remote_location(remote, languages) and not remote_location(str(place), languages):
             place = clean_text(place, 291) + ' · Remote'
+            raw['_remote'] = True
         raw['locationsText'] = place
 
     def likely_old(raw):
@@ -602,9 +601,9 @@ def workday_rows(source, url, fetch, detail_match, today, home_first,
                 rows.skipped_rows += 1
                 continue
             raw['_page_offset'] = page_offset
-            raw['_posted'] = posted = workday_date(raw.get('postedOn'), today)
+            raw['_posted'] = posted = workday_date(raw.get('postedOn'), today, languages)
             raw['_date_source'] = 'workday-about' if posted else ''
-            raw['_workday_list_30_plus'] = clean_text(raw.get('postedOn'), 100).casefold() == 'posted 30+ days ago'
+            raw['_workday_list_30_plus'] = posting_text.label('older_label', clean_text(raw.get('postedOn'), 100), languages)
             raw['description'] = clean_text(' '.join(
                 ' '.join(str(part) for part in value) if isinstance(value, list) else str(value)
                 for key, value in listing.items() if key not in ('externalPath', 'postedOn')
@@ -849,11 +848,11 @@ def safe_link(value):
     return value
 
 
-def remote_location(location):
-    return bool(re.search(r'\b(remote|anywhere|distributed)\b', location, re.I))
+def remote_location(location, languages=()):
+    return posting_text.remote_location(location, languages)
 
 
-def normalize(source, raw, checked):
+def normalize(source, raw, checked, *, languages=()):
     if not isinstance(raw, dict):
         return None
     posted, date_source = '', ''
@@ -907,22 +906,23 @@ def normalize(source, raw, checked):
     return {'id': key, 'company': source['label'], 'role': role, 'location': location or 'Not specified',
             **({'work_mode': raw['workplaceType']} if isinstance(raw.get('workplaceType'), str) else {}),
             'provider': source['provider'], 'posting_id': str(posting_id) if posting_id is not None else link,
-            'remote': remote_location(location),
+            'remote': (raw.get('_remote') is True or raw.get('isRemote') is True
+                       or raw.get('workplaceType') == 'remote' or remote_location(location, languages)),
             'description': clean_text(description, 20000),
             'postedOn': posted, 'dateSource': date_source,
             'link': link, 'source': source['label'] + ' (' + source['provider'].title() + ')', 'checkedAt': checked,
             'summary': 'Listed on the employer job board when checked. Read the posting for country and work-authorization requirements.'}
 
 
-def matches(result, query):
+def matches(result, query, languages=()):
     title_words = set(re.findall(r'[\w+#.-]+', result['role'].casefold()))
-    if not any(term in title_words or (len(term) >= 4 and term in result['role'].casefold()) for term in keywords(query['query'])):
+    if not any(term in title_words or (len(term) >= 4 and term in result['role'].casefold()) for term in keywords(query['query'], languages)):
         return False
     location = result['location'].casefold()
     locations = [part.strip().casefold() for part in query['location'].split(',') if part.strip()]
     if locations and not any(term in location for term in locations):
         return False
-    if query['remote'] and not any(term in location for term in ('remote', 'anywhere', 'distributed')):
+    if query['remote'] and not result.get('remote', remote_location(location, languages)):
         return False
     return True
 
@@ -950,8 +950,10 @@ def discover(query, fetcher=fetch_source, sources=None, progress=None):
                                prefs=prefs,
                                run_deadline=time.monotonic() + policy['workday_run_budget_seconds'])
 
+    languages = posting_text.profile_languages(profile)
+
     def detail_match(title, text):
-        return any(phrase_matches(word, title + ' ' + text) for word in keywords(query['query']))
+        return any(phrase_matches(word, title + ' ' + text) for word in keywords(query['query'], languages))
 
     checked = now()
     results, errors, completed = [], [], 0
@@ -981,8 +983,8 @@ def discover(query, fetcher=fetch_source, sources=None, progress=None):
                 for raw in rows:
                     if isinstance(raw, dict) and raw.get('_details_failed'):
                         continue
-                    result = normalize(source, raw, checked)
-                    if not result or not matches(result, query):
+                    result = normalize(source, raw, checked, languages=languages)
+                    if not result or not matches(result, query, languages):
                         continue
                     if search_policy and search_policy(
                             profile, dict(result, title=result['role'], place_text=result['location']), prefs):

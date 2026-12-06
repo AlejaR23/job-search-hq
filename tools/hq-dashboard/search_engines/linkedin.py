@@ -11,10 +11,11 @@ _spec = spec_from_file_location('source_preferences', Path(__file__).resolve().p
 _preferences = module_from_spec(_spec)
 _spec.loader.exec_module(_preferences)
 
+posting_text = _preferences._component('posting_text')
+
 LABEL = 'LinkedIn job alerts'
 PACE, CAP, TIMEOUT = _preferences.TRANSPORT['linkedin']
 LINK = re.compile(r'https://(?:www\.)?linkedin\.com/jobs/view/(?:([a-z0-9-]+)-)?(\d+)', re.I)
-DETAIL = re.compile(r'(?im)^\s*(?:Job title|Title)\s*:\s*([^\r\n]+)|^\s*Company\s*:\s*([^\r\n]+)')
 
 
 def enabled(settings):
@@ -40,11 +41,11 @@ def messages(path):
         raise OSError('The alert export is unavailable.')
 
 
-def read(fetch, queries, settings):
+def read(fetch, queries, settings, *, languages=()):
     hits = {}
     for message in messages(Path(settings['path'])):
         subject = str(message.get('Subject', ''))
-        if 'job alert' not in subject.lower():
+        if not posting_text.phrase('alert', subject, languages):
             continue
         for part in message.walk():
             if part.get_content_type() in ('text/plain', 'text/html') and not part.is_attachment():
@@ -55,10 +56,9 @@ def read(fetch, queries, settings):
                     before = matches[index - 1].end() if index else 0
                     context = content[max(before, match.start() - 500):match.start()]
                     context = re.sub(r'<[^>]+>', '\n', context)
-                    details = DETAIL.findall(context)
-                    title = next((value for value, _ in reversed(details) if value), '')
-                    company = next((value for _, value in reversed(details) if value), '')
-                    title = title or (match[1] or '').replace('-', ' ')
+                    details = posting_text.alert_details(context, languages)
+                    title = details.get('title') or (match[1] or '').replace('-', ' ')
+                    company = details.get('company', '')
                     if url not in hits or company and title:
                         hits[url] = dict(url=url, title=title.strip(), company=company.strip())
     return list(hits.values())[:CAP]

@@ -734,7 +734,7 @@ class JudgePhase(Base):
 
 
 class JudgePostingReads(Base):
-    text = 'Own reporting and document data quality. ' * 12
+    text = 'Example Analyst. ' + 'Own reporting and document data quality. ' * 12
 
     def add_jobs(self, rows):
         with closing(store.Store(self.db_file)) as storage, storage.db:

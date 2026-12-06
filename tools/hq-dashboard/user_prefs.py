@@ -209,7 +209,7 @@ class UserPrefs:
                       self.daily_run.get('recheck', 'on')]
         return fingerprint(profile, self.search, self.search_engines, self.work_rules, self.goals, self.review,
                            self.recommendations, run_policy, self.ai, self.no_automatic_read_hosts,
-                           excluded, read_hosts)
+                           self.ui['language'], excluded, read_hosts)
 
     def country_code(self, value):
         if isinstance(value, str):

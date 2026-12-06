@@ -64,10 +64,7 @@ def work_mode_reason(profile, job, prefs=None):
     prefs = prefs or preferences.resolve(profile)
     mode = prefs.mode(job.get('work_mode'))
     if not mode:
-        label = job.get('place_text', '')
-        mode = next((name for phrase, name in (('hybrid', 'hybrid'), ('on site', 'onsite'),
-                    ('onsite', 'onsite'), ('in office', 'onsite'), ('remote', 'remote'))
-                    if boards.phrase_matches(phrase, label)), None)
+        mode = boards.posting_text.work_mode(job.get('place_text', ''), prefs.search['posting_languages'])
     if not mode and job.get('remote'):
         mode = 'remote'
     if not prefs.accepts_mode(mode):
@@ -130,46 +127,33 @@ def place_facts(profile, job):
             codes.intersection(places.named_countries(title, aliases)) or any(
                 places.includes(places.key(title), name) for name in names if not places.country(name, aliases))):
         return 'ok', title
-    sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+|[\r\n]+', description) if s.strip()]
-    refusals = ('no visa sponsorship', 'unable to sponsor', 'without sponsorship', 'must already be authorized to work',
-                'sin patrocinio de visa', 'no se ofrece patrocinio de visa', 'no ofrecemos patrocinio de visa')
-    if rules['sponsorship_needed'] and not any(boards.phrase_matches(country, location) for country in authorized):
+    text = boards.posting_text
+    languages = text.profile_languages(profile)
+    sentences = text.sentences(description)
+    if (rules['sponsorship_needed'] and not relocation_match(profile, description)
+            and not any(boards.phrase_matches(country, location) for country in authorized)):
         for sentence in sentences:
-            if any(boards.phrase_matches(phrase, sentence) for phrase in refusals):
+            if text.visa_refused(sentence, languages):
                 return 'out', sentence
     if job['remote']:
-        # Rule 3 (spec 06 ranking and landing rules, 2026-11-14)
-        remaining = ' '.join(word for word in re.findall(r'\w+', location.casefold())
-                             if word not in ('remote', 'anywhere', 'distributed', 'hybrid', 'office', 'home', 'based'))
+        remaining = text.location_scope(location, languages)
+        regions = rules['remote_regions']
         if remaining:
-            regions = [*rules['remote_regions'], *countries, 'worldwide', 'anywhere', 'global']
-            if any(places.matches_region(remaining, region, aliases) for region in regions):
+            if (text.phrase('worldwide', remaining, languages)
+                    or any(places.matches_region(remaining, region, aliases) for region in [*regions, *countries])):
                 return 'ok', location
         else:
             for sentence in [location, *sentences]:
-                if any(places.matches_region(sentence, region, aliases) for region in [*rules['remote_regions'], 'worldwide', 'anywhere']):
+                if (text.phrase('unrestricted', sentence, languages)
+                        or sentence == location and text.phrase('worldwide', location, languages)
+                        or any(places.matches_region(sentence, region, aliases) for region in regions)):
                     return 'ok', sentence
     return 'check', location
 
 
-# Rule 2 (spec 06 ranking and landing rules, 2026-11-14)
-def offers_help(description, *, check_relocation_refusals=False):
-    help_phrases = ('relocation', 'relocation package', 'relocation assistance', 'relocation support',
-                    'visa sponsorship', 'sponsor a visa', 'sponsor your visa', 'will sponsor',
-                    'we sponsor', 'provide visa sponsorship', 'reubicación', 'apoyo de reubicación',
-                    'paquete de reubicación', 'patrocinio de visa')
-    refusals = ('no visa sponsorship', 'unable to sponsor', 'without sponsorship',
-                'sin patrocinio de visa', 'no se ofrece patrocinio de visa', 'no ofrecemos patrocinio de visa',
-                'sin reubicación', 'no se ofrece reubicación', 'no ofrecemos reubicación',
-                'sin apoyo de reubicación', 'no se ofrece apoyo de reubicación',
-                'no ofrecemos apoyo de reubicación', 'no se ofrece paquete de reubicación')
-    if check_relocation_refusals:
-        refusals += ('no relocation', 'without relocation assistance', 'relocation is not offered',
-                     'relocation is not available', 'relocation is not provided', 'relocation will not be provided')
-    sentences = re.split(r'(?<=[.!?])\s+|[\r\n]+', description)
-    return any(not any(boards.phrase_matches(phrase, sentence) for phrase in refusals) and
-               any(boards.phrase_matches(phrase, sentence) for phrase in help_phrases)
-               for sentence in sentences)
+def offers_help(description, *, check_relocation_refusals=False, languages=()):
+    return boards.posting_text.offers_help(description, languages,
+                                         check_relocation_refusals=check_relocation_refusals)
 
 
 def hide_unconfirmed_place(profile, place, description):
@@ -180,7 +164,8 @@ def hide_unconfirmed_place(profile, place, description):
 
 def relocation_match(profile, description):
     return (profile.get('work_rules', {}).get('relocation_wish')
-            and offers_help(description, check_relocation_refusals=True))
+            and offers_help(description, check_relocation_refusals=True,
+                            languages=boards.posting_text.profile_languages(profile)))
 
 
 def rank(profile, job):
@@ -199,7 +184,7 @@ def rank(profile, job):
                   not any(boards.phrase_matches(allowed_word, word) for allowed_word in seniority['allowed'])
                   for word in seniority['stretch'])
     penalty = -1 if stretch else 0 if allowed else -3
-    if not job['remote'] and place == 'check' and not offers_help(job['description']):
+    if not job['remote'] and place == 'check' and not offers_help(job['description'], languages=boards.posting_text.profile_languages(profile)):
         penalty -= 6
     return dict(job, lane=lane, score=(6 if titles else 0) + min(10, 2 * len(duties)) +
                 {'ok': 3, 'check': 0, 'out': -10}[place] + penalty,
@@ -462,7 +447,7 @@ def landing_set(profile, waiting):
     # Rule 4 (spec 06 ranking and landing rules, 2026-11-14)
     reachable, rest = [], []
     for job in ranked:
-        (reachable if job['place'] == 'ok' or offers_help(job['description']) else rest).append(job)
+        (reachable if job['place'] == 'ok' or offers_help(job['description'], languages=boards.posting_text.profile_languages(profile)) else rest).append(job)
     fill(reachable)
     if profile['work_rules'].get('show_unconfirmed_places', True):
         fill(rest)
@@ -701,7 +686,7 @@ def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fet
             counts['fetched'] += len(rows)
             found = []
             for raw in rows:
-                result = boards.normalize(company, raw, today.isoformat())
+                result = boards.normalize(company, raw, today.isoformat(), languages=prefs.search['posting_languages'])
                 if result:
                     cached = known[result['link']][0] if is_workday and raw.get('_details_cached') else None
                     if cached:

@@ -417,7 +417,7 @@ class ReviewFixes(Base):
                          'This posting remains open until the job is closed out.',
                          'If this job is no longer available, browse our other vacancies.',
                          'Once the position has been filled we will remove this posting.'):
-            self.assertEqual(recheck.classify(200, 'Apply now. ' + sentence)[0], 'open', sentence)
+            self.assertEqual(recheck.classify(200, 'Research Analyst\nApply now. ' + sentence, title='Research Analyst')[0], 'open', sentence)
         for sentence in ('This position has been filled.', 'This job is no longer available.',
                          'We are no longer accepting applications for this role.'):
             self.assertEqual(recheck.classify(200, sentence)[0], 'closed_text', sentence)
@@ -540,7 +540,7 @@ class ReviewFixes2(Base):
     def test_qualified_closing_wording_after_the_phrase_is_not_closing_text(self):
         for sentence in ('We are no longer accepting applications after December 31, 2026.',
                          'We are no longer accepting applications by email; apply through this portal.'):
-            self.assertEqual(recheck.classify(200, sentence)[0], 'open', sentence)
+            self.assertEqual(recheck.classify(200, 'Research Analyst\n' + sentence, title='Research Analyst')[0], 'open', sentence)
 
     def test_a_link_changed_during_the_fetch_is_not_judged_by_the_old_link(self):
         other = sqlite3.connect(self.db_file)
@@ -615,11 +615,11 @@ class LinkStatus(unittest.TestCase):
         self.assertEqual(recheck.link_status('https://www.linkedin.com/jobs/view/1')[0], 'unclear')
 
     def test_classifies_answers(self):
-        cases = [((404, ''), 'gone'), ((410, ''), 'gone'), ((200, 'Apply now for this role.'), 'open'),
+        cases = [((404, ''), 'gone'), ((410, ''), 'gone'), ((200, 'Research Analyst\nApply now for this role.'), 'open'),
                  ((200, 'Sorry, this job is no longer accepting applications.'), 'closed_text'),
                  ((403, ''), 'unclear'), ((None, ''), 'unclear')]
         for (code, text), expected in cases:
-            self.assertEqual(recheck.classify(code, text)[0], expected, (code, text))
+            self.assertEqual(recheck.classify(code, text, title='Research Analyst')[0], expected, (code, text))
 
     def test_expired_notices_are_closed_and_qualified_deadlines_stay_open(self):
         for notice in ('This job has expired.', 'This posting is expired.',
@@ -629,7 +629,7 @@ class LinkStatus(unittest.TestCase):
         for notice in ('This job expires on 5 Dec.', 'Apply now before this job expires on 5 Dec.',
                        'If this job has expired, check other openings.'):
             with self.subTest(notice=notice):
-                self.assertEqual(recheck.classify(200, notice), ('open', ''))
+                self.assertEqual(recheck.classify(200, 'Research Analyst\n' + notice, title='Research Analyst'), ('open', ''))
 
     def test_429_is_retried_once(self):
         calls = []

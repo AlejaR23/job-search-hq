@@ -3,7 +3,7 @@
 import argparse
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
-from functools import cache
+from functools import cache, partial
 import importlib.util
 import json
 from pathlib import Path
@@ -42,39 +42,40 @@ def link_skip_reason(link):
     return ''
 
 
-def classify(code, text):
+def classify(code, text, *, title='', languages=(), reply='en'):
     reader = posting_reader()
     if code == reader.READ_DISALLOWED:
         return 'unclear', reader.READ_DISALLOWED_REASON
+    def message(english, spanish):
+        return spanish if reply == 'es' else english
+
     if code in (404, 410):
-        return 'gone', f'The posting link returned {code}.'
+        return 'gone', message(f'The posting link returned {code}.', f'El enlace de la oferta devolvió {code}.')
     if code != 200:
-        return 'unclear', f'The posting link returned {code}.' if code else 'The posting page could not be read.'
-    if re.search(r'\b(sign in|log in|access denied|verify you are human|captcha)\b', text or '', re.I):
-        return 'unclear', 'The page requires sign in or blocks access.'
-    phrases = (r'no longer accepting (?:new )?applications',
-               r'(?:this|the) (?:position|job|role) (?:has been|is|was) filled',
-               r'(?:this|the) (?:job|position|posting|role) (?:is |was )?no longer available',
-               r'(?:this|the) (?:posting|job|position|role) (?:has been |has |is |was )closed',
-               r'(?:this|the) (?:posting|job|requisition) (?:has|is) expired',
-               r'job expired')
-    for sentence in re.split(r'(?<=[.!?])\s+|\n+', text or ''):
-        match = re.search(r'\b(?:' + '|'.join(phrases) + r')\b', sentence, re.I)
-        qualified = re.search(
-            r'\b(until|once|when|after|if|will|from|starting|via|through)\b'
-            r'|\bby\s+(?:email|post)\b|\bapply\s+(?:through|on|at)\b'
-            r'|\b(?:on|by)\s+(?:\d|[A-Z][a-z]+\s+\d|'
-            r'(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b)', sentence, re.I)
-        if match and not qualified:
-            return 'closed_text', sentence.strip()[:200]
-    return ('open', '') if (text or '').strip() else ('unclear', 'The posting page had no readable text.')
+        return 'unclear', (message(f'The posting link returned {code}.', f'El enlace de la oferta devolvió {code}.')
+                           if code else message('The posting page could not be read.', 'No se pudo leer la oferta.'))
+    text = text or ''
+    parser = reader.posting_text
+    if parser.blocked_page(text, languages):
+        return 'unclear', message('The page requires sign in or blocks access.',
+                                  'La página requiere iniciar sesión o bloquea el acceso.')
+    notice = parser.closed_notice(text, languages)
+    if notice:
+        return 'closed_text', notice
+    if parser.posting_present(text, title, languages):
+        return 'open', ''
+    if not text.strip():
+        return 'unclear', message('The posting page had no readable text.', 'La página no tenía texto legible.')
+    return 'unclear', message('The page did not confirm that the posting is present.',
+                              'La página no permitió confirmar que la oferta estuviera publicada.')
 
 
-def link_status(link, fetch=None, wait=2, deadline=None):
+def link_status(link, fetch=None, wait=2, deadline=None, *, title='', languages=(), reply='en'):
     reason = link_skip_reason(link)
     if reason:
         return 'unclear', reason
-    fetch = fetch or posting_reader().fetch_status_text
+    if fetch is None:
+        fetch = partial(posting_reader().fetch_status_text, languages=languages)
     for attempt in range(2):
         remaining = None if deadline is None else deadline - time.monotonic()
         if remaining is not None and remaining <= 0:
@@ -90,7 +91,7 @@ def link_status(link, fetch=None, wait=2, deadline=None):
         if deadline is not None and time.monotonic() >= deadline:
             return 'unclear', 'The posting check ran out of time.'
         if code != 429 or attempt:
-            return classify(code, text)
+            return classify(code, text, title=title, languages=languages, reply=reply)
         if deadline is not None and time.monotonic() + wait >= deadline:
             return 'unclear', 'The posting check ran out of time.'
         time.sleep(wait)
@@ -157,7 +158,7 @@ def record_board_reads(db, run_id, today, read_at, reads):
 
 
 def recheck(storage, snapshot, today, run_id, link_check, backlog=None, dry_run=False, budget_seconds=600,
-            *, daily_clock=None):
+            *, daily_clock=None, languages=(), reply='en'):
     deadline = time.monotonic() + budget_seconds
     today = snapshot['metadata']['date']
     read_at = snapshot['metadata'].get('read_at') or today + 'T06:00'
@@ -294,7 +295,8 @@ def recheck(storage, snapshot, today, run_id, link_check, backlog=None, dry_run=
         if previous:
             results[(job_id, pid)] = ('prior', dict(previous))
             continue
-        if link not in results:
+        lookup = (link, jobs[job_id]['role'])
+        if lookup not in results:
             try:
                 reason = link_skip_reason(link)
                 if reason:
@@ -303,11 +305,12 @@ def recheck(storage, snapshot, today, run_id, link_check, backlog=None, dry_run=
                     answer = ('unclear', 'Not checked: the time budget was reached.')
                 else:
                     report['link_checked'] += 1
-                    answer = link_status(link, deadline=deadline) if link_check is link_status else link_check(link)
-                results[link] = (answer[0], str(answer[1])[:200])
+                    answer = (link_status(link, deadline=deadline, title=lookup[1], languages=languages, reply=reply)
+                              if link_check is link_status else link_check(link))
+                results[lookup] = (answer[0], str(answer[1])[:200])
             except Exception as error:
-                results[link] = ('error', str(error)[:200] or 'The posting could not be checked.')
-        results[(job_id, pid)] = results[link]
+                results[lookup] = ('error', str(error)[:200] or 'The posting could not be checked.')
+        results[(job_id, pid)] = results[lookup]
 
     owns_transaction = not db.in_transaction
     if owns_transaction:

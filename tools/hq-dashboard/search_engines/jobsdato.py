@@ -5,7 +5,9 @@ from pathlib import Path
 _spec = spec_from_file_location('source_preferences', Path(__file__).resolve().parents[1] / 'user_prefs.py')
 _preferences = module_from_spec(_spec)
 _spec.loader.exec_module(_preferences)
-from datetime import date, timedelta
+
+posting_text = _preferences._component('posting_text')
+from datetime import date
 import re
 from unicodedata import normalize
 from urllib.parse import urlencode
@@ -15,23 +17,28 @@ PACE, CAP, TIMEOUT = _preferences.TRANSPORT['jobsdato']
 ENDPOINT = 'https://jobsdato.com/.well-known/search'
 HEADING = re.compile(r'^#{1,6}[ \t]+', re.M)
 JOB = re.compile(r'\[(.+)\]\((https://jobsdato\.com/job/([a-z0-9-]+)/?)\)', re.I)
-AGE = re.compile(r'(?:today|(\d{1,3}) (day|hour)s? ago)', re.I)
 
 
 def enabled(settings):
     return True
 
 
-def company_from_slug(title, slug):
+def company_from_slug(title, slug, languages=()):
     slug = re.sub(r'-[a-f0-9]{8,40}$', '', slug.lower())
     ascii_title = normalize('NFKD', title).encode('ascii', 'ignore').decode().lower()
     role = re.sub(r'[^a-z0-9]+', '-', ascii_title).strip('-')
-    prefix = role + '-at-'
-    company = slug[len(prefix):] if slug.startswith(prefix) else slug.split('-at-')[-1]
-    return company.replace('-', ' ').strip() if '-at-' in slug else ''
+    separators = tuple(dict.fromkeys((*posting_text.values('slug_separator', languages), '-at-')))
+    for separator in separators:
+        prefix = role + separator
+        if slug.startswith(prefix):
+            return slug[len(prefix):].replace('-', ' ').strip()
+    for separator in separators:
+        if separator in slug:
+            return slug.rsplit(separator, 1)[1].replace('-', ' ').strip()
+    return ''
 
 
-def read(fetch, queries, settings, *, day=None, max_age_days=_preferences.REVIEW_AGE):
+def read(fetch, queries, settings, *, day=None, max_age_days=_preferences.REVIEW_AGE, languages=()):
     day = day or date.today()
     terms = dict.fromkeys(' '.join(part for part in (query['words'], query.get('place')) if part)
                          for query in queries)
@@ -48,14 +55,10 @@ def read(fetch, queries, settings, *, day=None, max_age_days=_preferences.REVIEW
             if not match:
                 continue
             title, url, slug = match.groups()
-            age = next((age for line in details.splitlines() if (age := AGE.fullmatch(line.strip()))), None)
-            company = company_from_slug(title, slug)
-            if not age or not company or url in seen:
-                continue
-            days = int(age[1] or 0)
-            if age[2] and age[2].lower() == 'hour':
-                days //= 24
-            if days <= max_age_days:
+            posted = next((posted for line in details.splitlines()
+                           if (posted := posting_text.relative_day(line, day, languages, allow_hours=True))), None)
+            company = company_from_slug(title, slug, languages)
+            if posted and company and url not in seen and (day - posted).days <= max_age_days:
                 seen.add(url)
                 yield dict(url=url, title=title.strip(), company=company,
-                           posted_on=(day - timedelta(days=days)).isoformat())
+                           posted_on=posted.isoformat())

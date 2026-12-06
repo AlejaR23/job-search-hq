@@ -61,7 +61,7 @@ def api_request(method, url, body=None, *, headers=None, timeout=10):
     if (urlsplit(url).hostname or '').casefold() in ATS_BOARD_HOSTS:
         limit, timeout = search.boards.MAX_BOARD_BYTES, max(timeout, ATS_BOARD_SECONDS)
     raw = search.boards.fetch_bounded(request, time.monotonic() + timeout, limit)
-    if raw.lstrip().startswith(b'<') and careers.CHALLENGE.search(raw[:5000].decode('utf-8', 'replace')):
+    if raw.lstrip().startswith(b'<') and links._blocked_page(links.html_to_text(raw[:5000].decode('utf-8', 'replace'))):
         raise SiteBlocked(SITE_BLOCKED)
     # Keep XML bytes intact so the parser can use the document's encoding.
     return json.loads(raw) if request.get_header('Accept') == 'application/json' else bytes(raw)
@@ -212,7 +212,7 @@ def remember_board(backlog, owner, board, day, answered, count, reason):
                    (reason, (day - timedelta(days=30)).isoformat(), stamp, owner, key))
 
 
-def normalize_extra(raw, board, day):
+def normalize_extra(raw, board, day, languages=()):
     provider = board['provider']
     location = raw.get('location') or {}
     country = ''
@@ -250,7 +250,7 @@ def normalize_extra(raw, board, day):
         return None
     job = dict(title=careers.field(title), company=careers.field(company) or board['label'], link=link,
                 provider=provider, board=board['board'], posting_id=str(posting_id or link),
-                place_text=place, remote=search.boards.remote_location(place), open=raw.get('active') is not False,
+                place_text=place, remote=search.boards.remote_location(place, languages), open=raw.get('active') is not False,
                 posted_on=search.boards.iso_day(stamp), date_source=provider,
                 description=search.boards.clean_text(description, 20000))
     if isinstance(country, str) and country.strip():
@@ -258,7 +258,7 @@ def normalize_extra(raw, board, day):
     return job
 
 
-def extra_rows(board, queries, fetch, day):
+def extra_rows(board, queries, fetch, day, languages=()):
     token = quote(board['board'], safe='')
     provider = board['provider']
     if provider == 'workable':
@@ -288,7 +288,7 @@ def extra_rows(board, queries, fetch, day):
             raw.extend(fetch('GET', 'https://www.amazon.jobs/en/search.json?' + params)['jobs'])
     if not isinstance(raw, list):
         raise ValueError('The employer API did not return a posting list.')
-    return [job for row in raw if isinstance(row, dict) and (job := normalize_extra(row, board, day))], len(raw)
+    return [job for row in raw if isinstance(row, dict) and (job := normalize_extra(row, board, day, languages))], len(raw)
 
 
 def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fetch=None, registry=None,
@@ -403,6 +403,8 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
                           if prefs.market_key(place) not in checked)
         groups = [[query] for query in queries[:cap]] if query_based else [queries]
         run_options = {'day': day} if name in TEXT_FEEDS else {}
+        if name in (*TEXT_FEEDS, 'linkedin'):
+            run_options['languages'] = prefs.search['posting_languages']
         if name in ('adzuna', 'jobsdato', 'rss_feeds'):
             run_options['max_age_days'] = prefs.posting_age_days('review')
         for group in groups:
@@ -484,8 +486,8 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
             return response
 
         page_jobs, _, detected, errors = careers.read(
-            polite, [url for url in urls if not read_disallowed(url)], day, blocked, links._closed,
-            lead_hosts=prefs.search['lead_hosts'])
+            polite, [url for url in urls if not read_disallowed(url)], day, blocked,
+            lead_hosts=prefs.search['lead_hosts'], languages=prefs.search['posting_languages'])
         page_errors.extend(errors)
         url_boards = [(url, careers.board_for(url)) for url in urls]
         for board in [*detected, *(b for url, b in url_boards if b and not careers.host(url) in blocked)]:
@@ -524,7 +526,8 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
 
             agent_urls = list(agent_reasons)
             agent_jobs, _, detected, errors = careers.read(
-                read_agent_page, agent_urls, day, blocked, links._closed, lead_hosts=prefs.search['lead_hosts'])
+                read_agent_page, agent_urls, day, blocked, lead_hosts=prefs.search['lead_hosts'],
+                languages=prefs.search['posting_languages'])
             page_errors.extend(errors)
             direct = [board for url in agent_urls if careers.host(url) not in blocked
                       and (board := careers.board_for(url))]
@@ -650,7 +653,8 @@ def find(profile, plan, day, backlog, settings, *, api=None, page=None, board_fe
                 if board_reads is not None and answered:
                     board_reads.extend(readings)
             else:
-                jobs, count = extra_rows(board, permitted_queries('careers_page'), direct_api, day)
+                jobs, count = extra_rows(board, permitted_queries('careers_page'), direct_api, day,
+                                         prefs.search['posting_languages'])
                 answered, reason = True, ''
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             answered, count, jobs = False, 0, []

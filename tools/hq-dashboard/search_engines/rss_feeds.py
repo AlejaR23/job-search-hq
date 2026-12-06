@@ -5,6 +5,8 @@ from pathlib import Path
 _spec = spec_from_file_location('source_preferences', Path(__file__).resolve().parents[1] / 'user_prefs.py')
 _preferences = module_from_spec(_spec)
 _spec.loader.exec_module(_preferences)
+
+posting_text = _preferences._component('posting_text')
 from datetime import date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from http.client import HTTPException
@@ -61,7 +63,7 @@ def publication_day(value):
             return None
 
 
-def read(fetch, queries, settings, *, day=None, max_age_days=_preferences.REVIEW_AGE):
+def read(fetch, queries, settings, *, day=None, max_age_days=_preferences.REVIEW_AGE, languages=()):
     day = day or date.today()
     cutoff = day - timedelta(days=max_age_days)
     configured = settings.get('urls', [])
@@ -82,7 +84,7 @@ def read(fetch, queries, settings, *, day=None, max_age_days=_preferences.REVIEW
         except (ElementTree.ParseError, ValueError, LookupError):
             continue
         for title, link, published in entries(root):
-            posted = publication_day(published)
+            posted = publication_day(published) or posting_text.relative_day(published, day, languages)
             if not (posted and cutoff <= posted <= day and title.strip() and link.strip()):
                 continue
             try:
@@ -90,8 +92,7 @@ def read(fetch, queries, settings, *, day=None, max_age_days=_preferences.REVIEW
             except ValueError:
                 continue
             if web_url(url):
-                role, separator, company = title.strip().rpartition(' at ')
-                yield dict(url=url, title=role.strip() if separator else company,
-                           company=company.strip() if separator else '')
+                role, company = posting_text.feed_title(title, languages)
+                yield dict(url=url, title=role, company=company)
     if failure:
         raise failure

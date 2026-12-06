@@ -6,7 +6,7 @@ connection goes to the address that was checked (no second DNS lookup), and size
 Direct reads use only the standard library. Unreadable pages can use the optional browser reader.
 """
 import html, http.client, ipaddress, json, re, socket, ssl, threading, time
-from functools import cache
+from functools import cache, partial
 import importlib.util
 from html.parser import HTMLParser
 from pathlib import Path
@@ -56,8 +56,17 @@ def _recheck():
     return module
 
 
-def _closed(text):
-    return bool(text) and _recheck().classify(200, text)[0] == 'closed_text'
+_spec = importlib.util.spec_from_file_location('link_posting_text', Path(__file__).with_name('posting_text.py'))
+posting_text = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(posting_text)
+
+
+def _closed(text, languages=()):
+    return bool(posting_text.closed_notice(text, languages))
+
+
+def _useful(text, languages=()):
+    return len(text) >= MIN_USEFUL or posting_text.posting_present(text) or _closed(text, languages)
 
 
 DENY = [ipaddress.ip_network(n) for n in ('64:ff9b::/96', '64:ff9b:1::/48', '::/96', '224.0.0.0/4', 'ff00::/8')]
@@ -258,7 +267,7 @@ def _get(url, accept, deadline=None, with_status=False, *, agent=AGENT, stop_at_
             return (code, '', '') if with_status and code not in (None, 200) else None
         if readable and (redirect or len(body) > MAX_BYTES):
             title, visible = _page_text(kind, body[:MAX_BYTES].decode('utf-8', 'replace'))
-            if _bot_check(title) or _bot_check(visible):
+            if _bot_check(title, languages) or _bot_check(visible, languages):
                 return _BOT_CHECK, '', ''
         if redirect and location:
             url = location
@@ -318,9 +327,12 @@ def _json_ld_posting(markup):
         while stack:
             item = stack.pop()
             if isinstance(item, dict):
-                if 'JobPosting' in str(item.get('@type', '')) and item.get('description'):
-                    head = ' '.join(str(item.get(k, '')) for k in ('title',) if item.get(k))
-                    return (head + '\n\n' if head else '') + html_to_text(str(item['description']))
+                types = item.get('@type')
+                if ('JobPosting' in (types if isinstance(types, list) else [types])
+                        and isinstance(item.get('description'), str)):
+                    description = html_to_text(item['description'])
+                    if description:
+                        return posting_text.StructuredPosting(_join_posting(item.get('title'), description))
                 stack.extend(v for v in item.values() if isinstance(v, (dict, list)))
             elif isinstance(item, list):
                 stack.extend(item)
@@ -364,23 +376,12 @@ def _posting_sections(title, markup):
     return _join_posting(title, html_to_text(_plain_text(markup)))
 
 
-def _bot_check(text):
-    sample = text[:2000].strip()
-    return bool(re.match(r'just a moment\b[.!\u2026]*\s*(?:\n|$)', sample, re.I)
-                or re.fullmatch(r'(?:captcha|human verification)[.!]?', sample, re.I)
-                or re.search(r"\b(?:verif(?:y|ies|ying) (?:that )?you(?: are|['\u2019]re) (?:a human|human|not a (?:bot|robot))|"
-                             r'checking your browser|performing (?:a )?security verification|'
-                             r'enable javascript and cookies to continue|complete the (?:security check|captcha))\b',
-                             ' '.join(sample.split()), re.I))
+def _bot_check(text, languages=()):
+    return posting_text.bot_check(text, languages)
 
 
-def _blocked_page(text):
-    sample = text[:2000].strip()
-    return bool(_bot_check(sample)
-                or re.match(r'(?:access denied|forbidden)[.!\u2026]*\s*(?:\n|$)', sample, re.I)
-                or re.fullmatch(r'(?:sign in|log in|login)[.!]?', sample, re.I)
-                or re.search(r'\b(?:(?:sign|log) in to (?:view|continue)|you don.t have permission to access)\b',
-                             sample, re.I))
+def _blocked_page(text, languages=()):
+    return posting_text.blocked_page(text, languages)
 
 
 def _page_text(kind, body):
@@ -390,7 +391,7 @@ def _page_text(kind, body):
     return html_to_text(title[1]) if title else '', html_to_text(body)
 
 
-def _read_direct(url, deadline, board=None):
+def _read_direct(url, deadline, board=None, *, languages=()):
     got = _get(url, 'text/html,application/json,text/plain,application/xhtml+xml', deadline, with_status=True)
     if not got:
         return None, ''
@@ -398,16 +399,16 @@ def _read_direct(url, deadline, board=None):
     text = ''
     if kind in ('text/html', 'application/xhtml+xml', 'text/plain'):
         title, visible = _page_text(kind, body)
-        if _bot_check(title) or _bot_check(visible):
+        if _bot_check(title, languages) or _bot_check(visible, languages):
             return _BOT_CHECK, ''
         if code == 200:
             visible = visible[:MAX_TEXT]
-            if not _blocked_page(title) and not _blocked_page(visible) and _closed(visible):
+            if not _blocked_page(title, languages) and not _blocked_page(visible, languages) and _closed(visible, languages):
                 return code, visible
             if kind != 'text/plain':
                 text = _json_ld_posting(body)
-            if len(text) < MIN_USEFUL:
-                if _blocked_page(title):
+            if not text:
+                if _blocked_page(title, languages):
                     return 403, ''
                 text = visible
     elif kind == 'application/json' and code == 200:
@@ -416,42 +417,46 @@ def _read_direct(url, deadline, board=None):
         except (ValueError, RecursionError):
             data = None
         if isinstance(data, dict):
-            text = _json_text(data, board)
+            text = posting_text.StructuredPosting(_json_text(data, board))
     if code != 200:
         return code, ''
-    return (403, '') if _blocked_page(text) else (code, text[:MAX_TEXT])
+    if not posting_text.posting_present(text) and _blocked_page(text, languages):
+        return 403, ''
+    clipped = text[:MAX_TEXT]
+    return code, posting_text.StructuredPosting(clipped) if posting_text.posting_present(text) else clipped
 
 
-def _direct(link, deadline):
+def _direct(link, deadline, *, languages=()):
     mapped = (None, '')
     for board in (workday_api, greenhouse_api, lever_api, icims_page):
         target = board(link)
         if target:
-            mapped = _read_direct(target, deadline, board)
+            mapped = _read_direct(target, deadline, board, languages=languages)
             if (target == link or mapped[0] in (_BOT_CHECK, READ_DISALLOWED)
-                    or len(mapped[1]) >= MIN_USEFUL or _closed(mapped[1])):
+                    or _useful(mapped[1], languages)):
                 return mapped
             break
-    direct = _read_direct(link, deadline)
-    if direct[0] in (404, 410) or len(direct[1]) >= MIN_USEFUL or _closed(direct[1]):
+    direct = _read_direct(link, deadline, languages=languages)
+    if direct[0] in (404, 410) or _useful(direct[1], languages):
         return direct
     if direct[0] in (_BOT_CHECK, READ_DISALLOWED, 403, 429):
         return direct
     return mapped if len(mapped[1]) > len(direct[1]) or mapped[0] in (403, 429) else direct
 
 
-def browser_reader(link, timeout):
+def browser_reader(link, timeout, *, languages=()):
     """The browser hook is replaceable in tests and loaded only when needed."""
     if automatic_read_disallowed(link):
         return READ_DISALLOWED, ''
     spec = importlib.util.spec_from_file_location('hq_browser_read', Path(__file__).with_name('browser_read.py'))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.read(link, timeout, public_address, public_url, MAX_BYTES, MAX_TEXT, MIN_USEFUL, _bot_check, _closed,
+    return module.read(link, timeout, public_address, public_url, MAX_BYTES, MAX_TEXT, MIN_USEFUL,
+                       partial(_bot_check, languages=languages), partial(_closed, languages=languages),
                        blocked_read=lambda url: (READ_DISALLOWED, '') if automatic_read_disallowed(url) else None)
 
 
-def fetch_status_text(link, timeout=None):
+def fetch_status_text(link, timeout=None, *, languages=()):
     """Return the status and readable text from the direct read or optional browser."""
     if not isinstance(link, str) or len(link) > 2000 or not link.startswith(('https://', 'http://')):
         return None, ''
@@ -467,7 +472,7 @@ def fetch_status_text(link, timeout=None):
         parts = urlsplit(link)
         if not parts.hostname or '@' in parts.netloc or parts.port not in (None, 80, 443):
             return None, ''
-        code, text = _direct(link, deadline)
+        code, text = _direct(link, deadline, languages=languages) if languages else _direct(link, deadline)
     except (OSError, ValueError):
         return None, ''
     finally:
@@ -476,16 +481,16 @@ def fetch_status_text(link, timeout=None):
         return 403, ''
     if code == READ_DISALLOWED:
         return code, ''
-    if code in (404, 410) or len(text) >= MIN_USEFUL or _closed(text):
+    if code in (404, 410) or _useful(text, languages):
         return code, text
     remaining = BROWSER_SECONDS if timeout is None else min(BROWSER_SECONDS, timeout - (time.monotonic() - start))
     if remaining > 0:
-        result = browser_reader(link, remaining)
+        result = browser_reader(link, remaining, languages=languages) if languages else browser_reader(link, remaining)
         if result:
             browser_code, rendered = result
             if browser_code in (404, 410, READ_DISALLOWED):
                 return browser_code, ''
-            if _blocked_page(rendered):
+            if _blocked_page(rendered, languages):
                 browser_code, rendered = 403, ''
             if browser_code == 200 and rendered.strip():
                 return 200, rendered[:MAX_TEXT]
@@ -495,8 +500,8 @@ def fetch_status_text(link, timeout=None):
     return code, text
 
 
-def fetch_posting_text(link, *, with_status=False, timeout=None):
+def fetch_posting_text(link, *, with_status=False, timeout=None, languages=()):
     """Return useful posting text, optionally accompanied by its reader status."""
-    code, text = fetch_status_text(link, timeout=timeout)
-    text = text if code == 200 and (len(text) >= MIN_USEFUL or _closed(text)) else None
+    code, text = fetch_status_text(link, timeout=timeout, languages=languages) if languages else fetch_status_text(link, timeout=timeout)
+    text = text if code == 200 and (_useful(text, languages)) else None
     return (code, text) if with_status else text
