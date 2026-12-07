@@ -339,6 +339,14 @@ class Store:
         return dict(mode=data.get('mode', 'api_key'), model=data.get('model', ''),
                     key_hint='sk-…' + key[-4:] if key else '', signed_in=bool(data.get('refresh_token')))
 
+    def connection(self):
+        """Return only presence and model settings for provider selection and resume."""
+        if not self.path.is_file():
+            return {}
+        view = self.view()
+        return dict(mode=view['mode'], model=view['model'], key=bool(view['key_hint']),
+                    plan=view['signed_in'])
+
     def host_id(self):
         path = self.directory / '.install.json'
         with self.locked(path):

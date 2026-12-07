@@ -45,7 +45,7 @@ The qualification judge uses **your own evidence** to assess saved postings. You
 | Network | Server listens on `127.0.0.1` only. Remote access is through a tunnel you control (Tailscale Funnel is described in `SETUP.md`). |
 | Login | One password you choose, stored only as a salted scrypt hash outside the repo; account-wide lockout after five failures, `--unlock` clears it locally. |
 | Browser | Secure, HttpOnly, SameSite=Strict cookie; exact Host and Origin checks on every write; a content security policy (same-origin resources only, inline scripts allowed because the page is one file); no directory serving. |
-| AI | Runs the Codex CLI in a read-only sandbox with shell, plugins, hooks and web search off, using your own ChatGPT login. API-key environment variables are removed from the child process. Submitted posting data and eligible evidence are sent to OpenAI. The job judge can use the Claude Code CLI instead (`daily_run.judge_ai`: `claude`), on your own Claude sign-in with no tools, MCP servers or skills; its posting data and evidence then go to Anthropic. |
+| AI | Drafting uses the Codex CLI in read-only mode with shell, plugins, hooks and web search disabled. The scheduled planner and judge use the selected CLI and its local sign-in, with tools disabled. The selected provider receives eligible posting data and evidence. The optional search agent sends filtered search queries to the provider selected in AI settings. |
 | Data | The tracker data (`work/`), passwords and generated files live outside Git. Your real `evidence/` files and `rules.md` are git-ignored too; only the fictional `*-example-*` files and `rules.example.md` are tracked. |
 
 Known limits: one pending edit at a time; a changed tracker produces a conflict message instead of merging;
@@ -56,13 +56,15 @@ page fit uses font metrics and needs visual review in Word or Pages.
 
 Set `search.review_queue` to `true` in your profile and sign in as its owner. The default is `false`. An existing `search.ai_shadow` setting supplies the default when `review_queue` is absent. The daily run records “Jobs reach the tracker only when you say yes” with either setting. With the queue off, the existing board search still supplies re-check snapshots.
 
-When review is enabled, the daily run uses two local times from `daily_run.times` in private `settings.json`. The defaults are `["06:00", "22:00"]`. Start the scheduler using the existing data root.
+New setups start with `daily_run.times: []` for manual search. To schedule a search, set the list to one or more distinct `HH:MM` times in private `settings.json`. Existing installations with the key missing keep the legacy `daily_run.at` time (06:00 by default) or, with review enabled, the 06:00 and 22:00 slots. Set `daily_run.timezone` to `"local"` or an IANA zone such as `"Europe/Madrid"`. A configured legacy `timezone_offset` still applies when `daily_run.timezone` is absent.
 
 ```powershell
 python -I tools/tracker/daily_run.py --watch
 ```
 
-Leave the scheduler running while the PC is on, or schedule the same script without `--watch` at both configured times. An invocation checks the most recent due slot. `daily_run.enabled: false` pauses scheduled runs. Run once with `python -I tools/tracker/daily_run.py --trigger manual` to start a search immediately.
+Leave the scheduler running while the PC is on, or schedule the same script without `--watch` at each configured time. The default `daily_run.catch_up: "latest"` runs the most recent due slot once and records earlier skipped slots. A catch-up uses the slot's date throughout the run. `daily_run.enabled: false` pauses scheduled runs. Run once with `python -I tools/tracker/daily_run.py --trigger manual` to start a search immediately.
+
+Choose Codex or Claude on the dashboard's **Search agent settings** page or set `ai.provider` in private settings. Automatic uses the only connected provider. With two or zero connections, the setup asks you to choose. The scheduled planner and judge honor an explicit `daily_run.judge_ai`; `null` follows the shared provider. The OpenAI search adapter uses its existing API-key or ChatGPT-plan setup. The Claude adapter uses Claude Code sign-in with WebSearch enabled and accepts `search_engines.agent_search.claude_model` (defaults to `sonnet`). Claude Code supplies estimated spend and observed search counts. The application independently confirms leads from either adapter.
 
 Each run makes one search AI attempt, up to two attempts per profile each day. It uses the profile, evidence, owner choices and skip notes, tracker outcomes and yesterday’s engine counts. The search AI suggests role queries, places, employers and filters. Search runs automatically. Suggested filters take effect after Approve, and Undo approval removes the filter. During an outage the last valid plan can be reused once, then the profile’s lanes and words are used. The judge has a separate budget of up to 20 calls a day. It fills in the score and reasons when it can reach the AI.
 

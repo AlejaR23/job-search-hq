@@ -75,6 +75,8 @@ def tokens(nonce='nonce', **changes):
 
 class AgentSearch(unittest.TestCase):
     def setUp(self):
+        # Tests never see the AI apps installed on this computer (only the fake sign-in).
+        self.enterContext(patch("shutil.which", return_value=None))
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.work = self.root / 'work'
         self.work.mkdir()

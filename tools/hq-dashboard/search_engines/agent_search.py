@@ -1,4 +1,4 @@
-"""Owner-funded OpenAI web discovery. Only employer reads can establish posting facts."""
+"""Provider adapters for public web discovery before employer-site confirmation."""
 from contextlib import closing
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import subprocess
 import time
 import unicodedata
 from urllib.parse import unquote, unquote_plus
@@ -87,7 +88,7 @@ class Usage:
             raise
         return db
 
-    def remaining(self, db, searches, dollars):
+    def remaining(self, db, searches, dollars, search_price=SEARCH_PRICE):
         run_count, day_count, run_spend, day_spend = db.execute("""SELECT
             COALESCE(SUM(CASE WHEN run_id=?1 THEN searches END), 0), COALESCE(SUM(searches), 0),
             COALESCE(SUM(CASE WHEN run_id=?1 THEN nanodollars END), 0), COALESCE(SUM(nanodollars), 0)
@@ -95,8 +96,8 @@ class Usage:
             (self.run, self.owner, self.day)).fetchone()
         checks = [(searches - run_count, SEARCH_CAP), (2 * searches - day_count, DAILY_CAP)]
         if dollars is not None:
-            checks += [((dollars - run_spend) // SEARCH_PRICE, DOLLAR_CAP),
-                       ((2 * dollars - day_spend) // SEARCH_PRICE, DAILY_CAP)]
+            checks += [((dollars - run_spend) // search_price, DOLLAR_CAP),
+                       ((2 * dollars - day_spend) // search_price, DAILY_CAP)]
         for left, message in checks:
             if left < 1:
                 raise auth.Stop(message)
@@ -107,13 +108,13 @@ class Usage:
         with closing(self.connect()) as db:
             self.remaining(db, searches, dollars)
 
-    def reserve(self, searches, dollars, *, output_price=None):
+    def reserve(self, searches, dollars, *, output_price=None, search_price=SEARCH_PRICE):
         with closing(self.connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
-            allowance, spend = self.remaining(db, searches, dollars)
+            allowance, spend = self.remaining(db, searches, dollars, search_price)
             max_output_tokens = None
             if output_price is not None:
-                output_budget = spend - allowance * SEARCH_PRICE
+                output_budget = spend - allowance * search_price
                 max_output_tokens = min(16_000, output_budget // output_price)
                 if max_output_tokens < 1_000:
                     raise auth.Stop(DOLLAR_CAP)
@@ -187,8 +188,7 @@ def choose_model(mode, selected, options, models=()):
         model = model or DEFAULT_MODEL
     elif not model:
         model = next((slug for slug in models if slug in PRICES), models[0] if models else '')
-    if (mode == 'plan' and isinstance(model, str) and model in models and model not in PRICES
-            and not any(slug in PRICES for slug in models)):
+    if mode == 'plan' and model in models and model not in PRICES:
         return model, None
     if not isinstance(model, str) or model not in PRICES:
         raise auth.Stop('The search agent model has no configured price. Choose a supported model.')
@@ -280,9 +280,15 @@ def rows_from(result, allowed, safe_link, secrets):
         output = result['output']
         text = ''.join(part['text'] for item in output if item['type'] == 'message'
                        for part in item['content'] if part['type'] == 'output_text')
-        raw = seam.validate(json.loads(text), {'type': 'array'})
+        raw = json.loads(text)
     except (seam.AiBadAnswer, ValueError, KeyError, TypeError, RecursionError):
         raise auth.Stop(BAD_ANSWER) from None
+    return checked_rows(raw, allowed, safe_link, secrets)
+
+
+def checked_rows(raw, allowed, safe_link, secrets):
+    if not isinstance(raw, list):
+        raise auth.Stop(BAD_ANSWER)
     rows = []
     for row in raw[:40]:
         try:
@@ -292,6 +298,9 @@ def rows_from(result, allowed, safe_link, secrets):
         if not all(0 < len(row[key]) <= size and not echoes(row[key], secrets)
                    and not any(unicodedata.category(char).startswith('C') for char in row[key])
                    for key, size in ROW_FIELDS.items()):
+            continue
+        if 'posted_on' in row and (not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', row['posted_on'])
+                                   or echoes(row['posted_on'], secrets)):
             continue
         if (not all(allowed(row[key]) for key in ('company', 'title', 'reason'))
                 or not safe_link(row['url'])):
@@ -303,6 +312,82 @@ def rows_from(result, allowed, safe_link, secrets):
     if raw and not rows:
         raise auth.Stop(BAD_ANSWER)
     return rows
+
+
+def connection(root, owner):
+    try:
+        return auth.Store(root, owner).connection() if owner else {}
+    except auth.Stop:
+        return {}
+
+
+def accounts(connected):
+    return seam.connected_accounts(agent_connected=bool(connected.get('key') or connected.get('plan')))
+
+
+class CodexAgent:
+    models = tuple(PRICES)
+    priced_models = models
+
+    @staticmethod
+    def read(root, owner, options, usage, context, allowed, safe_link, *, prefs, http=None):
+        store = auth.Store(root, owner, http=http)
+        return read(store, options, usage, context, allowed, safe_link, prefs=prefs)
+
+
+class ClaudeAgent:
+    models = ('sonnet', 'haiku', 'opus')
+    priced_models = ()  # The CLI estimates each actual model's cost, including web searches.
+    search_price = 10_000_000
+
+    @classmethod
+    def read(cls, root, owner, options, usage, context, allowed, safe_link, *, prefs, http=None):
+        model = options.get('claude_model', cls.models[0])
+        if not auth.valid_slug(model) or model not in cls.models and not model.startswith('claude-'):
+            raise auth.Stop('Choose a Claude model in search_engines.agent_search.claude_model.')
+        searches, dollars = limits(options)
+        request_id, allowance, spend, _ = usage.reserve(searches, dollars, search_price=cls.search_price)
+        dated = not prefs.search['allow_undated_leads']
+        schema = dict(ROW_SCHEMA, properties=dict(ROW_SCHEMA['properties']))
+        if dated:
+            schema['properties']['posted_on'] = {'type': 'string'}
+            schema['required'] = [*schema['required'], 'posted_on']
+        instructions = posting_instructions(usage.day, prefs).replace(
+            'Return only a JSON list of up to 40 objects', 'Return a jobs array of up to 40 objects')
+        prompt = (instructions
+                  + f' Use WebSearch at most {allowance} times. Return the postings in the jobs array.\n'
+                  + json.dumps(context, ensure_ascii=False))
+        try:
+            result = seam.claude_envelope(
+                prompt, dict(type='object', properties={'jobs': dict(type='array', items=schema)},
+                             required=['jobs'], additionalProperties=False),
+                timeout=300, model=model, max_turns=allowance + 1, budget=Decimal(spend) / NANODOLLARS)
+        except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+            raise auth.Stop('Claude search could not finish. Check Claude Code sign-in and web search access.') from None
+        try:
+            counts = [item['webSearchRequests'] for item in result['modelUsage'].values()]
+            cost = Decimal(str(result['total_cost_usd']))
+            if (not all(type(count) is int and 0 <= count <= 10**9 for count in counts)
+                    or not cost.is_finite() or not 0 <= cost <= 10**9):
+                raise ValueError
+        except (AttributeError, InvalidOperation, KeyError, TypeError, ValueError):
+            raise auth.Stop('Claude did not report usable search usage.') from None
+        used = sum(counts)
+        nanodollars = int(cost * NANODOLLARS)
+        usage.settle(request_id, used, nanodollars)
+        if used > allowance:
+            raise auth.Stop(SEARCH_CAP)
+        if nanodollars > spend or result.get('subtype') == 'error_max_budget_usd':
+            raise auth.Stop(DOLLAR_CAP)
+        if result.get('is_error') or not used or not isinstance(result.get('structured_output'), dict):
+            raise auth.Stop(BAD_ANSWER)
+        rows = checked_rows(result['structured_output'].get('jobs'), allowed, safe_link, ())
+        if dated:
+            rows = [row for row in rows if valid_posting_day(row.get('posted_on'), usage.day, prefs)]
+        return rows, 'Claude search cost is estimated by Claude Code.'
+
+
+ADAPTERS = {'codex': CodexAgent, 'claude': ClaudeAgent}
 
 
 def posting_instructions(day, prefs=None):

@@ -58,6 +58,7 @@ jobs:
       - run: python -I tools/tracker/test_age_rollover.py
       - run: python -I tools/tracker/test_migrations.py
       - run: python -I tools/tracker/test_land_search.py
+      - run: python -I tools/tracker/test_engine_run_preferences.py
       - run: python -I tools/tracker/test_daily_run.py
       - run: python -I tools/tracker/test_recheck.py
       # Card 04a: qualification judge.

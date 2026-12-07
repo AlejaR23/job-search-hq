@@ -236,9 +236,9 @@ def load(path):
     words(review.get('open_questions'), 'review.open_questions')
     if 'rules' in review:
         words(review['rules'], 'review.rules')
-    preferences = obj(profile.get('recommendations', {}), 'recommendations')
-    if 'want_weight' in preferences:
-        weight = preferences['want_weight']
+    recommendations = obj(profile.get('recommendations', {}), 'recommendations')
+    if 'want_weight' in recommendations:
+        weight = recommendations['want_weight']
         if type(weight) not in (int, float) or not 0 <= weight < float('inf'):
             problems.append('recommendations.want_weight must be a finite nonnegative number.')
     if problems:
@@ -255,6 +255,12 @@ def main():
         profile = starter_profile(load(args.starter))
         with args.output.open('x', encoding='utf-8') as stream:
             stream.write(json.dumps(profile, ensure_ascii=False, indent=2) + '\n')
+        if args.output.name == 'profile.json':
+            try:
+                with args.output.with_name('settings.json').open('x', encoding='utf-8') as stream:
+                    stream.write(json.dumps({'daily_run': {'times': []}}, indent=2) + '\n')
+            except FileExistsError:
+                pass
     except (OSError, ValueError) as error:
         parser.exit(1, str(error) + '\n')
 

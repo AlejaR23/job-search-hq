@@ -1,7 +1,7 @@
 """Run and resume the daily search, with a durable record of every phase."""
 import argparse
 from contextlib import closing, contextmanager
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta, timezone
 import importlib.util
 import json
 import os
@@ -27,9 +27,11 @@ recheck = load_component('recheck', HERE)
 # Card 04a: qualification judge.
 judge = load_component('judge', HERE)
 ai_shadow = load_component('ai_shadow', HERE.parent / 'hq-dashboard')
+agent_search = ai_shadow.engines.load('agent_search')
 link_fetch = load_component('link_fetch', HERE.parent / 'hq-dashboard')
 daily_search = land_search.daily_search
 settings = daily_search.settings
+preferences = daily_search.preferences
 SUCCESS = ('done', 'done_with_warnings')
 
 
@@ -66,18 +68,14 @@ def run_lock(root):
             release()
 
 
-def slot_date(now, at):
-    scheduled = time.fromisoformat(at)
-    return now.date() - timedelta(days=now.time() < scheduled)
-
-
 def read_runs(db):
     db.row_factory = sqlite3.Row
     return [dict(row) for row in db.execute('SELECT * FROM runs ORDER BY rowid')]
 
 
 def missed_slot(runs, slot):
-    successes = [date.fromisoformat(r['slot'][:10]) for r in runs if r['status'] in SUCCESS]
+    successes = [date.fromisoformat(r['slot'][:10]) for r in runs
+                 if r['status'] in SUCCESS and (r['trigger'] != 'manual' or len(r['slot']) == 10)]
     if not successes:
         return None
     first = max(successes) + timedelta(days=1)
@@ -89,12 +87,13 @@ def phases_for(db, run_id):
             for row in db.execute('SELECT * FROM phases WHERE run_id=? ORDER BY rowid', (run_id,))}
 
 
-def configuration(root):
-    config = settings.load(root, defaults_root=settings.app_root())['daily_run']
-    if not isinstance(config, dict):
-        raise ValueError('Daily settings must be an object.')
-    config = {'at': '06:00', 'times': ['06:00', '22:00'], 'enabled': True, 'before': [], 'copies': [], 'recheck': 'on',
-              'judge': 'on', 'judge_ai': 'codex', **config}
+def configuration(root, *, values=None, prefs=None):
+    if values is None:
+        values = settings.load(root, defaults_root=settings.app_root(), merge_search_engines=True)
+    if prefs is None:
+        prefs, _ = configured_preferences(root, load_profile(Path(root)), values)
+    config = {'enabled': True, 'before': [], 'copies': [], 'recheck': 'on', 'judge': 'on',
+              **prefs.daily_run, 'at': prefs.clock.at}
     if not isinstance(config['enabled'], bool):
         raise ValueError('The daily enabled setting must be true or false.')
     if config['recheck'] not in ('on', 'preview'):
@@ -103,22 +102,6 @@ def configuration(root):
     if config['judge'] not in ('on', 'preview'):
         raise ValueError('The daily judge setting must be on or preview.')
     # Card 04c: Claude as a judge option.
-    if config['judge_ai'] not in ('codex', 'claude'):
-        raise ValueError('The daily judge AI setting must be codex or claude.')
-    try:
-        at = config['at']
-        if not isinstance(at, str) or time.fromisoformat(at).strftime('%H:%M') != at:
-            raise ValueError()
-    except ValueError:
-        raise ValueError('The daily start time must look like 06:00.') from None
-    times = config['times']
-    try:
-        if (not isinstance(times, list) or len(times) != 2 or
-                any(not isinstance(value, str) or time.fromisoformat(value).strftime('%H:%M') != value
-                    for value in times) or times[0] == times[1]):
-            raise ValueError()
-    except ValueError:
-        raise ValueError('Choose two different daily search times in HH:MM format.') from None
     for group in ('before', 'copies'):
         if not isinstance(config[group], list):
             raise ValueError('Daily steps must be a list.')
@@ -158,80 +141,133 @@ def command_step(step, root):
         return 'failed', 'Command could not run: ' + str(error)[-500:]
 
 
-def review_schedule(now, times):
-    return max(datetime.combine(slot_date(now, at), time.fromisoformat(at)) for at in times)
-
-
-def run_daily(root, now, fetch=None, force=False, trigger='scheduled', link_check=None, complete=None):
-    root = Path(root)
-    config = configuration(root)  # Validate every command before any writable work.
-    slot = slot_date(now, config['at'])
+def load_profile(root):
     try:
-        profile = daily_search.profiles.load(root / 'profile.json')
+        return daily_search.profiles.load(root / 'profile.json')
     except (OSError, ValueError):
-        profile = None
+        return None
+
+
+def configured_preferences(root, profile, values):
+    connection = agent_search.connection(root, profile['id'] if profile else None)
+    accounts = () if values.get('ai', {}).get('provider') else judge.seam.connected_accounts(
+        agent_connected=bool(connection.get('key') or connection.get('plan')))
+    return preferences.resolve(profile, values, connected_accounts=accounts), connection
+
+
+def skipped_slots(runs, scheduled, schedule, legacy_at):
+    """Enumerate bypassed slots since the latest completed scheduled run or the first due day."""
+    history = [row for row in runs if row['trigger'] != 'manual' or len(row['slot']) == 10]
+    completed = [row['slot'] if len(row['slot']) != 10 else f"{row['slot']}T{legacy_at}"
+                 for row in history if row['status'] in SUCCESS]
+    previous = max(completed, default='')
+    first_attempt = min((row['slot'][:10] for row in history), default=scheduled.date().isoformat())
+    day = date.fromisoformat(previous[:10] or first_attempt)
+    if day > scheduled.date():
+        return
+    while day <= scheduled.date():
+        for at in schedule:
+            label = f'{day}T{at}'
+            if previous < label and datetime.fromisoformat(label) < scheduled:
+                yield label
+        day += timedelta(days=1)
+
+
+def scheduled_keys(scheduled, daily_clock, review):
+    """Match old date-only records when a legacy runner gains an explicit time list."""
+    label = scheduled.date().isoformat()
+    if not review and not daily_clock.explicit_times:
+        return (label,)
+    stamp = scheduled.isoformat(timespec='minutes')
+    if not review and scheduled.strftime('%H:%M') == daily_clock.at:
+        return stamp, label
+    return (stamp,)
+
+
+def run_daily(root, now=None, fetch=None, force=False, trigger='scheduled', link_check=None, complete=None):
+    root = Path(root)
+    owner = settings.load(root, defaults_root=settings.app_root(), merge_search_engines=True)
+    profile = load_profile(root)
+    prefs = preferences.resolve(profile, owner)
+    config = configuration(root, values=owner, prefs=prefs)
+    daily_clock = prefs.clock
+    now = daily_clock.current(now)
     review_on = profile is not None and profile['search']['review_queue']
-    scheduled = review_schedule(now, config['times']) if review_on else None
-    slot_key = scheduled.isoformat(timespec='minutes') if scheduled else slot.isoformat()
-    if scheduled:
-        slot = now.date() if trigger == 'manual' else scheduled.date()
-        if trigger == 'manual':
-            slot_key = now.isoformat(timespec='seconds')
+    schedule = daily_clock.schedule(review_on)
+    legacy = not (review_on or daily_clock.explicit_times)
+    latest = daily_clock.slot(now, schedule)
+    scheduled = latest if trigger != 'manual' else None
+    day_slot = latest if legacy else scheduled
+    slot = day_slot.date() if day_slot else now.date()
+    if scheduled or legacy:
+        keys = scheduled_keys(day_slot, daily_clock, review_on)
+    else:
+        keys = (now.replace(tzinfo=None).isoformat(timespec='seconds'),)
+    slot_key = keys[0]
     empty = dict(run_id=None, status='already_running', slot=slot_key, phases={}, missed_since=None)
     if not config['enabled'] and trigger != 'manual':
         return dict(empty, status='paused')
+    if scheduled is None and trigger != 'manual':
+        return dict(empty, status='manual_only', slot=None)
     try:
         with run_lock(root):
             return run_locked(root, now, fetch or daily_search.boards.fetch_json, force, trigger, config, slot,
-                              link_check or recheck.link_status, complete, slot_key, review_on)
+                              link_check or recheck.link_status, complete, keys, review_on, owner, prefs,
+                              scheduled, schedule)
     except RunBusy:
         return empty
 
 
-def run_locked(root, now, fetch, force, trigger, config, slot, link_check, complete, slot_key, review_on):
+def run_locked(root, now, fetch, force, trigger, config, slot, link_check, complete, keys, review_on,
+               owner, prefs, scheduled, schedule):
     work = root / 'work'
+    slot_key = keys[0]
     with closing(sqlite3.connect(work / 'daily-runs.sqlite3')) as db:
         db.executescript('''
             CREATE TABLE IF NOT EXISTS runs (run_id TEXT PRIMARY KEY, profile_id TEXT, slot TEXT,
                 trigger TEXT, started TEXT, finished TEXT, status TEXT, missed_since TEXT);
             CREATE TABLE IF NOT EXISTS phases (run_id TEXT, name TEXT, status TEXT, started TEXT,
                 finished TEXT, detail TEXT, PRIMARY KEY(run_id, name));
+            CREATE TABLE IF NOT EXISTS missed_slots (slot TEXT PRIMARY KEY, caught_up_by TEXT);
         ''')
         runs = read_runs(db)
-        current = [r for r in runs if r['slot'] == slot_key]
+        current = [r for r in runs if r['slot'] in keys]
         successful = [r for r in current if r['status'] in SUCCESS]
         if successful and not force:
             run = successful[-1]
             return dict(run_id=run['run_id'], status='up_to_date', slot=run['slot'],
                         phases=phases_for(db, run['run_id']), missed_since=run['missed_since'])
-        missed = missed_slot(runs, slot)
+        missed_slots = list(skipped_slots(runs, scheduled, schedule, prefs.clock.at)) if scheduled else []
+        missed = missed_slots[0][:10] if missed_slots else None
         run_id = current[-1]['run_id'] if current and not force else uuid.uuid4().hex
-        stamp = now.isoformat(timespec='seconds')
+        stamp = now.replace(tzinfo=None).isoformat(timespec='seconds')
         with db:
+            db.executemany('INSERT OR IGNORE INTO missed_slots VALUES (?,?)',
+                           ((label, slot_key) for label in missed_slots))
+            if scheduled:
+                db.execute('DELETE FROM missed_slots WHERE slot=?', (scheduled.isoformat(timespec='minutes'),))
             db.execute('INSERT OR IGNORE INTO runs VALUES (?,NULL,?,?,?,NULL,?,?)',
                        (run_id, slot_key, trigger, stamp, 'running', missed))
             db.execute("UPDATE runs SET status='running', finished=NULL WHERE run_id=?", (run_id,))
         phases = phases_for(db, run_id)
         missed = db.execute('SELECT missed_since FROM runs WHERE run_id=?', (run_id,)).fetchone()[0]
         snapshot = work / 'daily-runs' / (run_id + '.json')
-        try:
-            saved = json.loads(snapshot.read_text(encoding='utf-8'))
-            if not isinstance(saved, dict) or not isinstance(saved.get('source_errors'), list):
-                saved = None
-            elif saved['source_errors'] and not daily_search.boards_read(saved):
-                saved = None
-        except (OSError, ValueError):
-            saved = None
-        if phases.get('search', {}).get('status') == 'failed':
-            saved = None
-        if saved is None:
-            phases.pop('search', None)
         backlog = work / 'search-backlog.sqlite3'
         jobicy_pages = {}
-        began = datetime.now()
+        began = clock.monotonic()
+        instant = now.astimezone(timezone.utc)
 
-        def timestamp():
-            return (now + max(timedelta(), datetime.now() - began)).isoformat(timespec='seconds')
+        def timestamp(timespec='seconds'):
+            current = prefs.clock.current(instant + timedelta(seconds=clock.monotonic() - began))
+            return current.replace(tzinfo=None).isoformat(timespec=timespec)
+
+        def save_snapshot(result):
+            result['settings_fingerprint'] = settings_fingerprint
+            result['metadata']['read_at'] = timestamp('seconds' if review_on else 'minutes')
+            snapshot.parent.mkdir(parents=True, exist_ok=True)
+            temp = snapshot.with_suffix('.tmp')
+            temp.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+            temp.replace(snapshot)
 
         def phase(name, action):
             old = phases.get(name, {})
@@ -269,23 +305,17 @@ def run_locked(root, now, fetch, force, trigger, config, slot, link_check, compl
                     return 'done', saved.get('review_detail', 'The review list was updated.')
                 readings = []
                 detail = search_for_owner(profile, readings)
-                result = dict(metadata=dict(date=now.date().isoformat(), profile_id=profile['id'],
-                                            read_at=timestamp()), boards=readings, landing=[], source_errors=[],
+                result = dict(metadata=dict(date=slot.isoformat(), profile_id=profile['id']),
+                              boards=readings, landing=[], source_errors=[],
                               review_detail=detail)
-                snapshot.parent.mkdir(parents=True, exist_ok=True)
-                temp = snapshot.with_suffix('.tmp')
-                temp.write_text(json.dumps(result, ensure_ascii=False), encoding='utf-8')
-                temp.replace(snapshot)
+                save_snapshot(result)
                 return 'done', detail
             result = saved
             if result is None:
                 result = daily_search.run(profile, fetch, backlog, slot, mark_landed=False,
                                           tracker=work / 'applications-tracker.sqlite3', profile_root=root,
-                                          prefs=daily_search.preferences.resolve(profile, root=root))
-                snapshot.parent.mkdir(parents=True, exist_ok=True)
-                temp = snapshot.with_suffix('.tmp')
-                temp.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-                temp.replace(snapshot)
+                                          prefs=prefs, now=now)
+                save_snapshot(result)
             total = sum(not row.get('search_only') for row in result.get('boards', []))
             if 'boards' not in result:
                 total = len(profile['search']['companies'])
@@ -341,7 +371,8 @@ def run_locked(root, now, fetch, force, trigger, config, slot, link_check, compl
                         for _, _, step in land_search.store.migrations.STEPS:
                             step(storage.db)
                 report = recheck.recheck(storage, json.loads(snapshot.read_text(encoding='utf-8')),
-                                         slot, run_id, link_check, backlog=backlog, dry_run=preview)
+                                         slot, run_id, link_check, backlog=backlog, dry_run=preview,
+                                         daily_clock=prefs.clock)
             if preview:
                 target = snapshot.with_name(run_id + '-recheck-preview.json')
                 temporary = target.with_suffix('.tmp')
@@ -363,7 +394,7 @@ def run_locked(root, now, fetch, force, trigger, config, slot, link_check, compl
             tracker = work / 'applications-tracker.sqlite3'
             if not tracker.is_file():
                 return 'skipped', 'Migrate the tracker to SQLite to score jobs.'
-            excluded = settings.load(root, defaults_root=settings.app_root())['excluded_evidence_ids']
+            excluded = owner['excluded_evidence_ids']
             evidence = judge.judge_evidence(root, excluded)
             with closing(land_search.store.Store(':memory:' if preview else tracker)) as storage:
                 if preview:
@@ -373,15 +404,18 @@ def run_locked(root, now, fetch, force, trigger, config, slot, link_check, compl
                         for _, _, step in land_search.store.migrations.STEPS:
                             step(storage.db)
                 # Card 04c: tests pass their own AI; otherwise the setting picks Codex or Claude.
-                engine = config['judge_ai']
+                engine = prefs.daily_run['judge_ai']
+                if engine is None and complete is None:
+                    return 'skipped', judge.seam.CHOOSE_PROVIDER
                 ask = complete or (lambda prompt, schema: judge.seam.complete(prompt, schema, engine=engine))
-                report = judge.judge_pending(storage, profile, evidence, now.date(), run_id, ask,
+                report = judge.judge_pending(storage, profile, evidence, slot, run_id, ask,
                                              min(20, profile['search']['judge_budget']), dry_run=preview,
                                              deadline=clock.monotonic() + 30 * 60, backlog=backlog,
                                              # Previews run on a copy, so the real usage file is named here.
                                              usage=work / 'ai-usage.sqlite3',
                                              preview_cache=snapshot.with_name('judge-preview-cache.json'),
-                                             model=judge.seam.model_label(engine),
+                                             model=judge.seam.model_label(engine) if engine else judge.MODEL,
+                                             settings_fingerprint=judge_fingerprint,
                                              read_link=link_fetch.fetch_posting_text)
             if preview:
                 target = snapshot.with_name(run_id + '-judge-preview.json')
@@ -414,26 +448,46 @@ def run_locked(root, now, fetch, force, trigger, config, slot, link_check, compl
             return 'done', detail
 
         def search_for_owner(profile, readings):
-            owner = settings.load(root, defaults_root=settings.app_root(), merge_search_engines=True)
             evidence = judge.judge_evidence(root, owner['excluded_evidence_ids'])
             profile = dict(profile, owner_name=owner.get('owner_name'),
                            owner_short_name=owner.get('owner_short_name'), owner_contact=owner.get('owner_contact'))
-            engine = config['judge_ai']
+            engine = prefs.daily_run['judge_ai']
             ask = complete or (lambda prompt, schema: judge.seam.complete(prompt, schema, engine=engine))
-            return ai_shadow.run(profile, evidence, now.date(), run_id, backlog,
+            return ai_shadow.run(profile, evidence, slot, run_id, backlog,
                                  work / 'applications-tracker.sqlite3', work / 'ai-usage.sqlite3',
                                  ask, fetch=None if fetch is daily_search.boards.fetch_json else fetch,
                                  settings=owner.get('search_engines'), profile_root=root,
                                  board_reads=readings, jobicy_pages=jobicy_pages,
-                                 prefs=daily_search.preferences.resolve(profile, owner))
+                                 prefs=prefs, now=now)
 
         for step in config['before']:
             if phase('before:' + step['name'], lambda step=step: command_step(step, root)) == 'failed':
                 return finish('failed')
+        profile = load_profile(root)
+        prefs, connection = configured_preferences(root, profile, owner)
+        read_hosts = settings.automatic_read_hosts(root, legacy=prefs.search['sources'] is None)
+        judge_fingerprint = prefs.result_fingerprint(
+            profile, excluded=owner['excluded_evidence_ids'], read_hosts=read_hosts)
+        settings_fingerprint = preferences.fingerprint(judge_fingerprint,
+            {key: owner.get(key) for key in ('owner_name', 'owner_contact', 'owner_short_name')},
+            connection if prefs.ai['provider'] == 'codex' else ())
         try:
-            profile = daily_search.profiles.load(root / 'profile.json')
+            saved = json.loads(snapshot.read_text(encoding='utf-8'))
         except (OSError, ValueError):
-            profile = None
+            saved = None
+        if not isinstance(saved, dict) or saved.get('settings_fingerprint') != settings_fingerprint:
+            saved = None
+            downstream = ('search', 'land', 'recheck', 'judge')
+            with db:
+                db.executemany('DELETE FROM phases WHERE run_id=? AND name=?',
+                               ((run_id, name) for name in downstream))
+            for name in downstream:
+                phases.pop(name, None)
+        elif (not isinstance(saved.get('source_errors'), list)
+              or saved['source_errors'] and not daily_search.boards_read(saved)
+              or phases.get('search', {}).get('status') == 'failed'):
+            saved = None
+            phases.pop('search', None)
         if phase('search', search) == 'failed':
             phase('land', land)
             return finish('failed')
@@ -452,23 +506,27 @@ def last_search_label(finished, now):
     return f'Last search {day} at {finished:%H:%M}'
 
 
-def status(record_path, now, at='06:00', enabled=True):
+def status(record_path, now=None, at=None, enabled=True, *, daily_clock=None, review=False):
+    if daily_clock is None:
+        daily_clock = preferences.DailyClock({'times': at} if isinstance(at, list) else
+                                             {'at': at or preferences.DEFAULT_TIMES[0]})
+    now = daily_clock.current(now)
+    schedule = daily_clock.schedule(review)
+    legacy = not (review or daily_clock.explicit_times)
+    scheduled = daily_clock.slot(now, schedule)
+    wall = now.replace(tzinfo=None)
     result = dict(state='never', tone='n', message="Daily search hasn't run yet.",
-                  last_success=None, last_run=None, missed_since=None)
+                  last_success=None, last_run=None, missed_since=None, missed_slots=[])
     paused = enabled is False
     if paused:
         result.update(state='paused', message='Daily search is paused.')
+    elif scheduled is None:
+        result.update(state='manual_only', message='Daily search is set to manual runs.')
     else:
-        if isinstance(at, list):
-            scheduled = review_schedule(now, at)
-            slot = scheduled.date()
-            slot_key = scheduled.isoformat(timespec='minutes')
-            at = scheduled.strftime('%H:%M')
-        else:
-            slot = slot_date(now, at)
-            slot_key = slot.isoformat()
-            scheduled = datetime.combine(slot, time.fromisoformat(at))
-        overdue = slot == now.date() and now - scheduled > timedelta(minutes=60)
+        slot = scheduled.date()
+        keys = scheduled_keys(scheduled, daily_clock, review)
+        at = scheduled.strftime('%H:%M')
+        overdue = (not legacy or slot == now.date()) and wall - scheduled > timedelta(minutes=60)
     path = Path(record_path)
     if not path.is_file():
         return result
@@ -482,15 +540,20 @@ def status(record_path, now, at='06:00', enabled=True):
             success = successful[-1] if successful else None
             result.update(last_run=latest['finished'] or latest['started'],
                           last_success=success['finished'] if success else None)
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='missed_slots'").fetchone():
+                result['missed_slots'] = [row[0] for row in db.execute(
+                    'SELECT slot FROM missed_slots ORDER BY slot DESC LIMIT 30')]
             if paused:
                 if result['last_success']:
-                    finished = datetime.fromisoformat(result['last_success'])
+                    finished = daily_clock.recorded(result['last_success'])
                     result['message'] += ' ' + last_search_label(finished, now) + '.'
                 return result
-            result['missed_since'] = missed_slot(runs, slot)
+            if scheduled is not None:
+                result['missed_since'] = missed_slot(runs, slot)
             phases = phases_for(db, latest['run_id'])
             if latest['status'] == 'running':
-                stale = now - datetime.fromisoformat(latest['started']) > timedelta(hours=3)
+                stale = (now.astimezone(timezone.utc) -
+                         daily_clock.recorded(latest['started']).astimezone(timezone.utc)) > timedelta(hours=3)
                 result.update(state='running', tone='a' if stale else 'n',
                               message='The last daily search stopped part way. It resumes at the next run.'
                               if stale else 'Daily search is running now.')
@@ -511,10 +574,14 @@ def status(record_path, now, at='06:00', enabled=True):
                 day = date.fromisoformat(result['missed_since'])
                 result.update(state='missed', tone='a', message=f'Daily search missed since {day:%b} {day.day}. '
                               'A catch-up starts automatically.')
-            elif overdue and not any(r['slot'] == slot_key for r in successful):
-                result.update(state='missed', tone='a', message=f"Today's {at} search hasn't run yet.")
+            elif scheduled is not None and overdue and not any(r['slot'] in keys for r in successful):
+                label = "Today's" if slot == now.date() else f"The {slot:%b} {slot.day}"
+                result.update(state='missed', tone='a', message=f"{label} {at} search hasn't run yet.")
+            elif scheduled is None:
+                if success:
+                    result['message'] += ' ' + last_search_label(daily_clock.recorded(success['finished']), now) + '.'
             elif latest['status'] in SUCCESS:
-                finished = datetime.fromisoformat(latest['finished'])
+                finished = daily_clock.recorded(latest['finished'])
                 prefix = last_search_label(finished, now)
                 warnings = [name[5:] + ': ' + last_output_line(p['detail']) for name, p in phases.items()
                             if name.startswith('copy:') and p['status'] == 'failed']
@@ -529,6 +596,11 @@ def status(record_path, now, at='06:00', enabled=True):
                     result.update(state='warning', tone='a', message=message if message.endswith('.') else message + '.')
                 else:
                     result.update(state='ok', tone='n', message=prefix + ': ' + phases.get('land', {}).get('detail', 'Search completed.'))
+                if result['missed_slots'] and latest['missed_since']:
+                    last_skipped = datetime.fromisoformat(result['missed_slots'][0])
+                    result['message'] += f' The {last_skipped:%b %d %H:%M} slot was missed.'
+                if phases.get('judge', {}).get('detail') == judge.seam.CHOOSE_PROVIDER:
+                    result['message'] += ' ' + judge.seam.CHOOSE_PROVIDER
             else:
                 result.update(state='warning', tone='a', message='The daily search is running or was interrupted. It resumes at the next run.')
     except (OSError, ValueError, sqlite3.Error, KeyError, TypeError):
@@ -549,7 +621,7 @@ def main():
             parser.error('Use --watch by itself.')
         while True:
             try:
-                run_daily(settings.data_root(), datetime.now())
+                run_daily(settings.data_root())
             except (OSError, ValueError, sqlite3.Error):
                 print('Daily search failed: check the daily settings and writable data folder.', flush=True)
             except KeyboardInterrupt:
@@ -559,7 +631,8 @@ def main():
             except KeyboardInterrupt:
                 return 0
     try:
-        result = run_daily(settings.data_root(), args.now or datetime.now(), force=args.force, trigger=args.trigger)
+        root = settings.data_root()
+        result = run_daily(root, args.now, force=args.force, trigger=args.trigger)
     except (OSError, ValueError, sqlite3.Error):
         print('Daily search failed: check the daily settings and writable data folder.')
         return 1
@@ -570,11 +643,18 @@ def main():
         print('Daily search is already running.')
     elif state == 'paused':
         print('Daily search is paused.')
+    elif state == 'manual_only':
+        print('Daily search is set to manual runs.')
     elif state == 'failed':
-        print(status(settings.data_root() / 'work' / 'daily-runs.sqlite3', args.now or datetime.now())['message'])
+        profile = load_profile(root)
+        daily_clock = preferences.resolve(profile or {}, root=root).clock
+        print(status(root / 'work' / 'daily-runs.sqlite3', args.now, daily_clock=daily_clock,
+                     review=bool(profile and profile['search']['review_queue']))['message'])
     else:
         print('Daily search ' + ('done with warnings' if state == 'done_with_warnings' else 'done') +
               ': ' + result['phases']['land']['detail'])
+        if result['phases'].get('judge', {}).get('detail') == judge.seam.CHOOSE_PROVIDER:
+            print(judge.seam.CHOOSE_PROVIDER)
     return 2 if state == 'already_running' else 1 if state == 'failed' else 0
 
 

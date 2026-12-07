@@ -256,11 +256,11 @@ def add_review(xlsx, owner, jobs, today):
 
 
 def land(xlsx, snapshot_path, backlog_path, apply=False, today=None, *, prefs=None):
-    today = date.fromisoformat(today) if isinstance(today, str) else today or date.today()
+    prefs = prefs or freshness.preferences.resolve(root=daily_search.settings.data_root())
+    today = date.fromisoformat(today) if isinstance(today, str) else today or prefs.clock.current().date()
     snapshot = json.loads(Path(snapshot_path).read_text(encoding='utf-8'))
     validate(snapshot, today)
     xlsx = Path(xlsx)
-    prefs = prefs or freshness.preferences.resolve(root=daily_search.settings.data_root())
     target = store.db_path(xlsx)
     if not target.is_file():
         return dict(ok=False, message=f'The tracker database {target.name} does not exist. Migrate the workbook first.',

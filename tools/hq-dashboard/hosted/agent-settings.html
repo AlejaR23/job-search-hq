@@ -23,6 +23,16 @@
  <noscript>Enable JavaScript to manage search agent settings.</noscript>
  <p id="status" role="status"></p>
  <section>
+  <h2>AI provider</h2>
+  <form id="provider-form">
+   <label for="provider">Provider for agent search and scheduled judging</label>
+   <select id="provider">
+    <option value="">Automatic</option><option value="codex">Codex</option><option value="claude">Claude</option>
+   </select>
+   <button type="submit" disabled>Save provider</button>
+  </form>
+ </section>
+ <section class="openai-settings">
   <h2>Payment method</h2>
   <form id="preferences">
    <label for="mode">Pay with</label>
@@ -33,7 +43,7 @@
    <button type="submit" disabled>Save payment method and model</button>
   </form>
  </section>
- <section>
+ <section class="openai-settings">
   <h2>OpenAI API key</h2>
   <p id="key-state"></p>
   <form id="api-key">
@@ -43,7 +53,7 @@
    <button type="button" id="remove-key" disabled>Remove key</button>
   </form>
  </section>
- <section>
+ <section class="openai-settings">
   <h2>ChatGPT plan</h2>
   <p>Sign in with ChatGPT works only from the browser on the PC that runs Job Search HQ.</p>
   <p id="plan-state"></p>
@@ -82,10 +92,8 @@ async function models(){
   }catch(error){if(revision===modelRequest)get('model-note').textContent=error.message}
  }
  if(!listed || revision!==modelRequest)return;
- const anyPriced=listed.some(model=>saved.priced_models.includes(model));
  for(const slug of listed){
   const option=new Option(slug,slug);
-  option.disabled=anyPriced && !saved.priced_models.includes(slug);
   select.add(option);
  }
  if(mode===saved.mode && listed.includes(saved.model))select.value=saved.model;
@@ -95,9 +103,15 @@ function render(view){
  saved=view;
  let description='The search agent is enabled.';
  if(!view.enabled)description='The search agent is off in the installation settings.';
+ else if(view.provider==='claude')description='Claude Code model '+view.claude_model+'. Sign in to Claude Code on the PC that runs Job Search HQ.';
  else if(view.mode==='plan' && !view.signed_in)description='The search agent is off until you sign in with ChatGPT.';
  else if(view.mode==='api_key' && !view.key_hint)description='The search agent is off until you save an OpenAI API key.';
+ if(!view.provider)description+=' Choose a provider or connect one account to use Automatic.';
  get('engine').textContent=description;
+ get('provider').value=view.explicit_provider || '';
+ get('provider-form').querySelector('[type=submit]').disabled=false;
+ for(const section of document.querySelectorAll('.openai-settings'))section.hidden=view.provider==='claude';
+ if(view.provider==='claude'){modelRequest++;return}
  get('key-state').textContent=view.key_hint?'Saved key '+view.key_hint:'No API key saved.';
  get('plan-state').textContent=view.signed_in?'Connected to ChatGPT.':'Signed out of ChatGPT.';
  get('mode').value=view.mode;
@@ -120,6 +134,10 @@ async function update(action, payload, message){
 }
 
 get('mode').onchange=models;
+get('provider-form').onsubmit=event=>{
+ event.preventDefault();
+ update('/provider',{provider:get('provider').value || null},'AI provider saved.');
+};
 get('preferences').onsubmit=event=>{
  event.preventDefault();
  update('/preferences',{mode:get('mode').value,model:get('model').value},'Payment method and model saved.');

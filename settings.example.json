@@ -24,7 +24,7 @@
     },
     "cv_ai_role_words": ["AI", "agent", "agentic", "LLM", "automation", "machine learning", "prompt"],
     "copy_folder":  "",
-    "daily_run": {"at": "06:00", "times": ["06:00", "22:00"], "enabled": true, "before": [], "copies": [], "judge": "on"},
+    "daily_run": {"times": [], "enabled": true, "before": [], "copies": [], "judge": "on"},
     "_engine_preferences": {
         "ai.provider": "null follows the only connected account",
         "daily_run.judge_ai": "null follows ai.provider",
@@ -66,7 +66,6 @@
                                  },
     "scan_time_label":  "the scheduled time",
     "scan_log_glob":  "scan-*.log",
-    "timezone_offset":  "+00:00",
     "excluded_evidence_ids":  [
 
                               ],
