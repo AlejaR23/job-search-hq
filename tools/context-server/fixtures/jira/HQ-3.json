@@ -1,0 +1,518 @@
+{
+  "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+  "id": "17103",
+  "self": "https://job-search-hq.example.invalid/rest/api/3/issue/17103",
+  "key": "HQ-3",
+  "fields": {
+    "summary": "Export visible jobs as CSV",
+    "description": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Background for the fictional Job Search HQ review workspace."
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Goal"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Export the jobs visible in the current review view."
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Done when"
+            }
+          ]
+        },
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Export only the visible jobs in their current order."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Include the header when the current view has no rows."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Files"
+            }
+          ]
+        },
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "ui/export.js"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "tests/export.test.js"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Do not change"
+            }
+          ]
+        },
+        {
+          "type": "bulletList",
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "The current review filter."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "The saved job records."
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Specification"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Export behavior",
+              "marks": [
+                {
+                  "type": "link",
+                  "attrs": {
+                    "href": "https://www.notion.so/4e7bb5d856bd42e9994e000000000002"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "status": {
+      "self": "https://job-search-hq.example.invalid/rest/api/3/status/103",
+      "name": "Done",
+      "id": "103",
+      "description": "Current workflow step for the demo review workspace.",
+      "statusCategory": {
+        "self": "https://job-search-hq.example.invalid/rest/api/3/statuscategory/3",
+        "id": 3,
+        "key": "done",
+        "colorName": "green",
+        "name": "Done"
+      }
+    },
+    "labels": [
+      "demo",
+      "review-workspace"
+    ],
+    "created": "2026-02-02T09:00:00.000+0000",
+    "updated": "2026-02-03T10:15:00.000+0000",
+    "assignee": {
+      "self": "https://job-search-hq.example.invalid/rest/api/3/user?accountId=fixture-account-2",
+      "accountId": "fixture-account-2",
+      "avatarUrls": {
+        "48x48": "https://job-search-hq.example.invalid/avatars/2/48.png",
+        "24x24": "https://job-search-hq.example.invalid/avatars/2/24.png",
+        "16x16": "https://job-search-hq.example.invalid/avatars/2/16.png",
+        "32x32": "https://job-search-hq.example.invalid/avatars/2/32.png"
+      },
+      "displayName": "Fixture Developer",
+      "active": true,
+      "timeZone": "Etc/UTC",
+      "accountType": "atlassian"
+    },
+    "reporter": {
+      "self": "https://job-search-hq.example.invalid/rest/api/3/user?accountId=fixture-account-1",
+      "accountId": "fixture-account-1",
+      "avatarUrls": {
+        "48x48": "https://job-search-hq.example.invalid/avatars/1/48.png",
+        "24x24": "https://job-search-hq.example.invalid/avatars/1/24.png",
+        "16x16": "https://job-search-hq.example.invalid/avatars/1/16.png",
+        "32x32": "https://job-search-hq.example.invalid/avatars/1/32.png"
+      },
+      "displayName": "Fixture Reporter",
+      "active": true,
+      "timeZone": "Etc/UTC",
+      "accountType": "atlassian"
+    },
+    "issuetype": {
+      "self": "https://job-search-hq.example.invalid/rest/api/3/issuetype/10001",
+      "id": "10001",
+      "description": "A discrete unit of work.",
+      "iconUrl": "https://job-search-hq.example.invalid/icons/task.svg",
+      "name": "Task",
+      "subtask": false,
+      "hierarchyLevel": 0
+    },
+    "project": {
+      "self": "https://job-search-hq.example.invalid/rest/api/3/project/10000",
+      "id": "10000",
+      "key": "HQ",
+      "name": "Job Search HQ",
+      "projectTypeKey": "software",
+      "simplified": true,
+      "avatarUrls": {
+        "48x48": "https://job-search-hq.example.invalid/avatars/project/48.png",
+        "24x24": "https://job-search-hq.example.invalid/avatars/project/24.png",
+        "16x16": "https://job-search-hq.example.invalid/avatars/project/16.png",
+        "32x32": "https://job-search-hq.example.invalid/avatars/project/32.png"
+      }
+    },
+    "priority": {
+      "self": "https://job-search-hq.example.invalid/rest/api/3/priority/3",
+      "iconUrl": "https://job-search-hq.example.invalid/icons/priority-medium.svg",
+      "name": "Medium",
+      "id": "3"
+    },
+    "components": [
+      {
+        "self": "https://job-search-hq.example.invalid/rest/api/3/component/10022",
+        "id": "10022",
+        "name": "Review workspace",
+        "description": "Features for organizing saved demo jobs."
+      }
+    ],
+    "comment": {
+      "comments": [
+        {
+          "self": "https://job-search-hq.example.invalid/rest/api/3/issue/17103/comment/19100",
+          "id": "19100",
+          "author": {
+            "self": "https://job-search-hq.example.invalid/rest/api/3/user?accountId=fixture-account-2",
+            "accountId": "fixture-account-2",
+            "avatarUrls": {
+              "48x48": "https://job-search-hq.example.invalid/avatars/2/48.png",
+              "24x24": "https://job-search-hq.example.invalid/avatars/2/24.png",
+              "16x16": "https://job-search-hq.example.invalid/avatars/2/16.png",
+              "32x32": "https://job-search-hq.example.invalid/avatars/2/32.png"
+            },
+            "displayName": "Fixture Developer",
+            "active": true,
+            "timeZone": "Etc/UTC",
+            "accountType": "atlassian"
+          },
+          "body": {
+            "type": "doc",
+            "version": 1,
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Password: fixture-password-value The sample export was checked with several saved views and with a filter that hides every row. The output kept the fixed column order, escaped the sample labels consistently, and left the list on screen untouched. The next pass should compare the header and row counts against the fixture from the same saved view. Include a check for empty cells, punctuation in labels, and the ordering of rows when two records share the same review date. Keep the export dialog open long enough to compare the note under the download button with the actual file name."
+                  }
+                ]
+              }
+            ]
+          },
+          "updateAuthor": {
+            "self": "https://job-search-hq.example.invalid/rest/api/3/user?accountId=fixture-account-2",
+            "accountId": "fixture-account-2",
+            "avatarUrls": {
+              "48x48": "https://job-search-hq.example.invalid/avatars/2/48.png",
+              "24x24": "https://job-search-hq.example.invalid/avatars/2/24.png",
+              "16x16": "https://job-search-hq.example.invalid/avatars/2/16.png",
+              "32x32": "https://job-search-hq.example.invalid/avatars/2/32.png"
+            },
+            "displayName": "Fixture Developer",
+            "active": true,
+            "timeZone": "Etc/UTC",
+            "accountType": "atlassian"
+          },
+          "created": "2026-02-03T10:15:00.000+0000",
+          "updated": "2026-02-03T10:15:00.000+0000",
+          "jsdPublic": true
+        },
+        {
+          "self": "https://job-search-hq.example.invalid/rest/api/3/issue/17103/comment/19101",
+          "id": "19101",
+          "author": {
+            "self": "https://job-search-hq.example.invalid/rest/api/3/user?accountId=fixture-account-1",
+            "accountId": "fixture-account-1",
+            "avatarUrls": {
+              "48x48": "https://job-search-hq.example.invalid/avatars/1/48.png",
+              "24x24": "https://job-search-hq.example.invalid/avatars/1/24.png",
+              "16x16": "https://job-search-hq.example.invalid/avatars/1/16.png",
+              "32x32": "https://job-search-hq.example.invalid/avatars/1/32.png"
+            },
+            "displayName": "Fixture Reporter",
+            "active": true,
+            "timeZone": "Etc/UTC",
+            "accountType": "atlassian"
+          },
+          "body": {
+            "type": "doc",
+            "version": 1,
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Please confirm the demo acceptance checks."
+                  }
+                ]
+              }
+            ]
+          },
+          "updateAuthor": {
+            "self": "https://job-search-hq.example.invalid/rest/api/3/user?accountId=fixture-account-1",
+            "accountId": "fixture-account-1",
+            "avatarUrls": {
+              "48x48": "https://job-search-hq.example.invalid/avatars/1/48.png",
+              "24x24": "https://job-search-hq.example.invalid/avatars/1/24.png",
+              "16x16": "https://job-search-hq.example.invalid/avatars/1/16.png",
+              "32x32": "https://job-search-hq.example.invalid/avatars/1/32.png"
+            },
+            "displayName": "Fixture Reporter",
+            "active": true,
+            "timeZone": "Etc/UTC",
+            "accountType": "atlassian"
+          },
+          "created": "2026-02-02T09:00:00.000+0000",
+          "updated": "2026-02-02T09:00:00.000+0000",
+          "jsdPublic": true
+        }
+      ],
+      "self": "https://job-search-hq.example.invalid/rest/api/3/issue/17103/comment",
+      "maxResults": 2,
+      "total": 2,
+      "startAt": 0
+    },
+    "customfield_10016": 2,
+    "customfield_10020": [
+      {
+        "id": 12,
+        "name": "Demo sprint",
+        "state": "active",
+        "boardId": 3,
+        "goal": "Validate review workflows with fictional job entries.",
+        "startDate": "2026-02-02T09:00:00.000Z",
+        "endDate": "2026-02-13T17:00:00.000Z"
+      }
+    ],
+    "customfield_10034": {
+      "self": "https://job-search-hq.example.invalid/rest/api/3/customFieldOption/10021",
+      "id": "10021",
+      "value": "Internal demo"
+    },
+    "customfield_10041": [
+      {
+        "value": "Review UI",
+        "id": "10042"
+      },
+      {
+        "value": "Local fixtures",
+        "id": "10043"
+      }
+    ],
+    "attachment": [],
+    "fixVersions": [],
+    "issuelinks": [],
+    "resolutiondate": "2026-02-03T10:15:00.000+0000"
+  },
+  "renderedFields": {
+    "description": "<p>Background for the fictional Job Search HQ review workspace.</p><h2>Goal</h2><p>Export the jobs visible in the current review view.</p><h2>Done when</h2><ul><li>Export only the visible jobs in their current order.</li><li>Include the header when the current view has no rows.</li></ul><h2>Files</h2><ul><li>ui/export.js</li><li>tests/export.test.js</li></ul><h2>Do not change</h2><ul><li>The current review filter.</li><li>The saved job records.</li></ul><h2>Specification</h2><p><a href=\"https://www.notion.so/4e7bb5d856bd42e9994e000000000002\">Export behavior</a></p>",
+    "created": "02/Feb/26 9:00 AM",
+    "updated": "03/Feb/26 10:15 AM",
+    "comment": {
+      "comments": [
+        {
+          "id": "19100",
+          "author": {
+            "self": "https://job-search-hq.example.invalid/rest/api/3/user?accountId=fixture-account-2",
+            "accountId": "fixture-account-2",
+            "avatarUrls": {
+              "48x48": "https://job-search-hq.example.invalid/avatars/2/48.png",
+              "24x24": "https://job-search-hq.example.invalid/avatars/2/24.png",
+              "16x16": "https://job-search-hq.example.invalid/avatars/2/16.png",
+              "32x32": "https://job-search-hq.example.invalid/avatars/2/32.png"
+            },
+            "displayName": "Fixture Developer",
+            "active": true,
+            "timeZone": "Etc/UTC",
+            "accountType": "atlassian"
+          },
+          "body": "<p>Password: fixture-password-value The sample export was checked with several saved views and with a filter that hides every row. The output kept the fixed column order, escaped the sample labels consistently, and left the list on screen untouched. The next pass should compare the header and row counts against the fixture from the same saved view. Include a check for empty cells, punctuation in labels, and the ordering of rows when two records share the same review date. Keep the export dialog open long enough to compare the note under the download button with the actual file name.</p>",
+          "created": "2026-02-03T10:15:00.000+0000"
+        },
+        {
+          "id": "19101",
+          "author": {
+            "self": "https://job-search-hq.example.invalid/rest/api/3/user?accountId=fixture-account-1",
+            "accountId": "fixture-account-1",
+            "avatarUrls": {
+              "48x48": "https://job-search-hq.example.invalid/avatars/1/48.png",
+              "24x24": "https://job-search-hq.example.invalid/avatars/1/24.png",
+              "16x16": "https://job-search-hq.example.invalid/avatars/1/16.png",
+              "32x32": "https://job-search-hq.example.invalid/avatars/1/32.png"
+            },
+            "displayName": "Fixture Reporter",
+            "active": true,
+            "timeZone": "Etc/UTC",
+            "accountType": "atlassian"
+          },
+          "body": "<p>Please confirm the demo acceptance checks.</p>",
+          "created": "2026-02-02T09:00:00.000+0000"
+        }
+      ],
+      "total": 2,
+      "maxResults": 2,
+      "startAt": 0
+    }
+  },
+  "changelog": {
+    "startAt": 0,
+    "maxResults": 1,
+    "total": 1,
+    "histories": [
+      {
+        "id": "10600",
+        "author": {
+          "self": "https://job-search-hq.example.invalid/rest/api/3/user?accountId=fixture-account-2",
+          "accountId": "fixture-account-2",
+          "avatarUrls": {
+            "48x48": "https://job-search-hq.example.invalid/avatars/2/48.png",
+            "24x24": "https://job-search-hq.example.invalid/avatars/2/24.png",
+            "16x16": "https://job-search-hq.example.invalid/avatars/2/16.png",
+            "32x32": "https://job-search-hq.example.invalid/avatars/2/32.png"
+          },
+          "displayName": "Fixture Developer",
+          "active": true,
+          "timeZone": "Etc/UTC",
+          "accountType": "atlassian"
+        },
+        "created": "2026-02-03T10:15:00.000+0000",
+        "items": [
+          {
+            "field": "status",
+            "fieldtype": "jira",
+            "fieldId": "status",
+            "from": "100",
+            "fromString": "Backlog",
+            "to": "103",
+            "toString": "Done"
+          }
+        ]
+      }
+    ]
+  }
+}
