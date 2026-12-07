@@ -35,6 +35,7 @@ jobs:
       - run: python -I tools/hq-dashboard/test_user_prefs.py
       - run: python -I tools/hq-dashboard/test_generic_sources_markets.py
       - run: python -I tools/hq-dashboard/test_posting_age.py
+      - run: python -I tools/hq-dashboard/test_posting_text.py
       - run: python -I tools/hq-dashboard/test_daily_search.py
       - run: python -I tools/hq-dashboard/test_place_facts.py
       - run: python -I tools/hq-dashboard/test_place_normalization.py

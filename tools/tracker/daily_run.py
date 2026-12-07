@@ -2,6 +2,7 @@
 import argparse
 from contextlib import closing, contextmanager
 from datetime import date, datetime, timedelta, timezone
+from functools import partial
 import importlib.util
 import json
 import os
@@ -372,7 +373,8 @@ def run_locked(root, now, fetch, force, trigger, config, slot, link_check, compl
                             step(storage.db)
                 report = recheck.recheck(storage, json.loads(snapshot.read_text(encoding='utf-8')),
                                          slot, run_id, link_check, backlog=backlog, dry_run=preview,
-                                         daily_clock=prefs.clock)
+                                         daily_clock=prefs.clock, languages=prefs.search['posting_languages'],
+                                         reply=judge.posting_text.reply_language(prefs.ui['language']))
             if preview:
                 target = snapshot.with_name(run_id + '-recheck-preview.json')
                 temporary = target.with_suffix('.tmp')
@@ -408,6 +410,9 @@ def run_locked(root, now, fetch, force, trigger, config, slot, link_check, compl
                 if engine is None and complete is None:
                     return 'skipped', judge.seam.CHOOSE_PROVIDER
                 ask = complete or (lambda prompt, schema: judge.seam.complete(prompt, schema, engine=engine))
+                read_link = link_fetch.fetch_posting_text
+                if prefs.search['posting_languages']:
+                    read_link = partial(read_link, languages=prefs.search['posting_languages'])
                 report = judge.judge_pending(storage, profile, evidence, slot, run_id, ask,
                                              min(20, profile['search']['judge_budget']), dry_run=preview,
                                              deadline=clock.monotonic() + 30 * 60, backlog=backlog,
@@ -416,7 +421,8 @@ def run_locked(root, now, fetch, force, trigger, config, slot, link_check, compl
                                              preview_cache=snapshot.with_name('judge-preview-cache.json'),
                                              model=judge.seam.model_label(engine) if engine else judge.MODEL,
                                              settings_fingerprint=judge_fingerprint,
-                                             read_link=link_fetch.fetch_posting_text)
+                                             read_link=read_link,
+                                             reply=judge.posting_text.reply_language(prefs.ui['language']))
             if preview:
                 target = snapshot.with_name(run_id + '-judge-preview.json')
                 temporary = target.with_suffix('.tmp')

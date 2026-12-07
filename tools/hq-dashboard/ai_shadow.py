@@ -365,7 +365,6 @@ def active_filters(db, owner):
         "SELECT kind,value,why FROM review_filters WHERE profile_id=? AND state='approved' ORDER BY id", (owner,))]
 
 
-YEARS = re.compile(r'\b(\d{1,2})\s*(?:\+|(?:-|–|to)\s*\d{1,2})?\s*years?\b', re.I)
 
 
 def fact_reason(profile, job, day, *, filters=(), prefs=None):
@@ -398,11 +397,12 @@ def fact_reason(profile, job, day, *, filters=(), prefs=None):
     if (search.hide_unconfirmed_place(profile, place, job['description'])
             or place != 'ok' and not (place != 'out' and relocation)):
         return 'The place where you can work could not be confirmed.'
-    return extra_filter_reason(job, filters)
+    return extra_filter_reason(job, filters, prefs.search['posting_languages'])
 
 
-def extra_filter_reason(job, filters):
-    years = [int(value) for value in YEARS.findall(search.boards.clean_text(job.get('description'), 20000))]
+def extra_filter_reason(job, filters, languages=()):
+    years = search.boards.posting_text.experience_years(
+        search.boards.clean_text(job.get('description'), 20000), languages)
     for rule in filters:
         kind, value = rule['kind'], str(rule['value'])
         if kind == 'years_maximum' and years and max(years) > int(value):
@@ -459,7 +459,7 @@ def review_candidates(db, profile, day, ordered, repeat):
             seen.update(refs)
             if repost:
                 job.update(repost_note=repost, repost_date=job['posted_on'])
-            reason = extra_filter_reason(job, filters)
+            reason = extra_filter_reason(job, filters, prefs.search['posting_languages'])
             if identity in saved:
                 previous, posted, answer, pending = saved[identity]
                 write = not pending and ((answer is None and job['posted_on'] >= posted)
@@ -471,25 +471,25 @@ def review_candidates(db, profile, day, ordered, repeat):
         yield position, index, identity, job, reason, write
 
 
-def check_candidate(profile, job, evidence, roles, choices, day, usage, run_id, complete, limit):
+def check_candidate(profile, job, evidence, roles, choices, day, usage, run_id, complete, limit, *, reply='en'):
     if not job.get('description', '').strip():
         return NOT_CHECKED
     posting = dict(job, place=job.get('place_text', ''))
-    prompt = judge.build_prompt(posting, profile, evidence, roles, review_choices=choices)
+    prompt = judge.build_prompt(posting, profile, evidence, roles, review_choices=choices, reply=reply)
     request_id = uuid4().hex
     stamp = day.isoformat()
     if not judge._spend(usage, profile['id'], stamp, 'review-fit:' + run_id, request_id, limit=limit):
         return NOT_CHECKED
     try:
         answer = complete(prompt, judge.REVIEW_SCHEMA)
-        return judge.assess_review(answer, evidence, posting, roles, day, profile=profile)
+        return judge.assess_review(answer, evidence, posting, roles, day, profile=profile, reply=reply)
     except Exception:
         judge._spend(usage, profile['id'], stamp, 'review-fit:' + run_id, request_id, failure=True)
         return NOT_CHECKED
 
 
 def enqueue(profile, day, backlog, tracker, batches, *, run_id=None, replay=False, profile_root=None,
-            evidence=None, usage=None, complete=None):
+            evidence=None, usage=None, complete=None, reply='en'):
     owner = profile['id']
     run_id = run_id or day.isoformat()
     repeat = tracker_history(tracker, owner, backlog, day, profile_root=profile_root, replay=replay)
@@ -516,7 +516,7 @@ def enqueue(profile, day, backlog, tracker, batches, *, run_id=None, replay=Fals
         for position, _, _, job, reason, write in candidates:
             if write and not reason and not job.get('fit_restored') and used < limit:
                 checks[position] = check_candidate(profile, job, evidence, roles, choices, day,
-                                                   usage, run_id, complete, limit)
+                                                   usage, run_id, complete, limit, reply=reply)
                 used = judge.usage_used(usage, owner, day)
     with database(backlog) as db:
         db.execute('DELETE FROM review_hidden WHERE profile_id=? AND run_id=?', (owner, run_id))
@@ -681,7 +681,7 @@ def save_answers(db, owner, items, choice, reason, now, ids=()):
                        (owner, token, now.date().isoformat(), json.dumps(job)))
 
 
-def filter_choice(backlog, owner, id_, action):
+def filter_choice(backlog, owner, id_, action, *, languages=()):
     changes = {'approve': ('pending', 'approved'), 'reject': ('pending', 'rejected'),
                'undo': ('approved', 'undone')}
     if type(id_) is not int or not isinstance(action, str) or action not in changes:
@@ -695,7 +695,7 @@ def filter_choice(backlog, owner, id_, action):
         pending = db.execute("SELECT identity,body FROM review_items WHERE profile_id=? AND answer_id IS NULL",
                              (owner,)).fetchall()
         db.executemany('UPDATE review_items SET filter_reason=? WHERE profile_id=? AND identity=?',
-                       [(extra_filter_reason(json.loads(body), rules), owner, identity) for identity, body in pending])
+                       [(extra_filter_reason(json.loads(body), rules, languages), owner, identity) for identity, body in pending])
     return dict(ok=True)
 
 
@@ -805,7 +805,8 @@ def run(profile, evidence, day, run_id, backlog, tracker, usage, complete, *, fe
                                agent_http=agent_http, agent_feedback=feedback, agent_allowed=agent_allowed, prefs=prefs,
                                market_turn=market_turn, now=now)
     count = enqueue(profile, day, backlog, tracker, batches, run_id=run_id, profile_root=profile_root,
-                    evidence=evidence, usage=usage, complete=complete)
+                    evidence=evidence, usage=usage, complete=complete,
+                    reply=judge.posting_text.reply_language(prefs.ui['language']))
     detail = f'{count} jobs ready to review.' + fallback
     if setup_needed:
         detail += ' ' + judge.seam.CHOOSE_PROVIDER
@@ -851,7 +852,7 @@ def replay(root, *, days=None, today=None, summarize=False):
         item = saved.get(row['link'], {})
         jobs.append(dict(company=row['company'], title=row['role'], link=row['link'], place_text=place,
                          posted_on=posted, open=row['job_id'] not in closed, date_source='tracker_replay',
-                         provider='tracker_replay', posting_id=str(row['job_id']), remote=search.boards.remote_location(place),
+                         provider='tracker_replay', posting_id=str(row['job_id']), remote=search.boards.remote_location(place, search.boards.posting_text.profile_languages(profile)),
                          description=item.get('description', ''), found_by='Tracker replay'))
     run_id = 'replay-' + uuid4().hex
     read = len(jobs)

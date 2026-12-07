@@ -766,8 +766,9 @@ def handler(app):
                     queue = ROOT / 'work' / 'search-backlog.sqlite3'
                     try:
                         if self.path.endswith('/filter'):
+                            langs = daily_run.preferences.resolve(root=ROOT).search['posting_languages']
                             answer = daily_run.ai_shadow.filter_choice(queue, owner, payload.get('id'),
-                                                                        payload.get('action'))
+                                                                        payload.get('action'), languages=langs)
                         else:
                             profile = daily_run.daily_search.profiles.load(ROOT / 'profile.json')
                             if profile['id'] != owner or not profile['search']['review_queue']:
@@ -795,7 +796,11 @@ def handler(app):
                     except ValueError as error:
                         return self.send(400, {'error': str(error)})
                 if self.path=='/api/ai/submit':
-                    return self.send(202,{'id':app.ai.submit(payload)})
+                    prefs = daily_run.preferences.resolve(root=ROOT)
+                    reply = daily_run.judge.posting_text.reply_language(
+                        prefs.ui['language'], self.headers.get('Accept-Language'))
+                    return self.send(202, {'id': app.ai.submit(payload, reply=reply,
+                                                               languages=prefs.search['posting_languages'])})
                 if self.path in ('/api/ai/cv-trim/preview', '/api/ai/cv-trim/apply'):
                     if not isinstance(payload.get('id'), str):
                         return self.send(400, {'error': 'Choose a CV draft first.'})

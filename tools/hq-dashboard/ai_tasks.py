@@ -597,14 +597,14 @@ def schema(kind):
         fields={('cv_markdown' if kind=='cv' else 'cover_letter_markdown'):{'type':'string'},'sources':strings,'flags':strings,
                 'claims':{'type':'array','items':{'type':'object','properties':{'text':{'type':'string'},'evidence':strings},'required':['text','evidence'],'additionalProperties':False}}}
     if kind=='cv':
-        fields['rationale']={'type':'string','description':'80-350 words of plain English explaining the posting priorities, section choices and evidence gaps; separate from the CV.'}
+        fields['rationale']={'type':'string','description':'80-350 words explaining the posting priorities, section choices and evidence gaps; separate from the CV.'}
         item=fields['claims']['items']
         item['properties']['kind']={'type':'string','enum':['bullet','summary']}
         item['required'].append('kind')
     return {'type':'object','properties':fields,'required':list(fields),'additionalProperties':False}
 
 
-def prompt_for(kind, posting, bank, sentiment='', without=False, *, profile=None):
+def prompt_for(kind, posting, bank, sentiment='', without=False, *, profile=None, reply='en'):
     # Private fit/Want/packet metadata never leaves the caller, including drafting steps.
     entries=cv_evidence(posting,bank) if kind=='cv' else bank['entries']
     posting={k:posting[k] for k in ('company','role','link','text') if k in posting}
@@ -629,6 +629,11 @@ def prompt_for(kind, posting, bank, sentiment='', without=False, *, profile=None
                  'No title or heading lines, no lines starting with #, > or ---, no bold.')
     clean='' if kind=='analyze' else ('\nThe document text is only the document itself, ready to send: no header or footer text, no draft banner, no bracket tags such as [HQ] or [DRAFT], '
                                       'and no lines starting with Sentiment, Signed, Note, Draft, Word count or (About. Put any remark in flags instead.')
+    if reply == 'es':
+        if kind == 'cv':
+            instruction = instruction.replace('in plain English: how you read', 'in plain Spanish: how you read')
+        instruction += (' Write explanations, notes and flags in Spanish. Preserve exact quotes, '
+                        'source IDs and schema values. Use the document language specified above.')
     return f'''You are a career drafting assistant. {instruction}{clean}
 Use only eligible facts from the server-provided evidence bank. Unknown stays Unknown.
 Every factual claim in a document must appear in claims with one or more eligible E-### sources.
@@ -653,9 +658,9 @@ def posting_reader():
     return module
 
 
-def read_link(link):
+def read_link(link, *, languages=()):
     """Best-effort read of a posting link on the server (Codex itself keeps web access off)."""
-    return posting_reader().fetch_posting_text(link, with_status=True)
+    return posting_reader().fetch_posting_text(link, with_status=True, languages=languages)
 
 
 @cache
@@ -666,10 +671,10 @@ def posting_classifier():
     return module.classify
 
 
-def closed_posting_reason(posting):
+def closed_posting_reason(posting, *, languages=()):
     if posting.get('closureReason'):
         return posting['closureReason']
-    observation, reason = posting_classifier()(200, posting.get('text'))
+    observation, reason = posting_classifier()(200, posting.get('text'), languages=languages)
     if observation == 'closed_text':
         return reason
     analysis = (posting.get('fit') or {}).get('analysis') or {}
@@ -778,7 +783,7 @@ class Tasks:
             record.update(reviewed=False, review=None)
         return {'posting': dict(record, _id=key)}
 
-    def submit(self,p):
+    def submit(self, p, *, reply='en', languages=()):
         kind=p.get('kind')
         if kind not in ('analyze','cv','letter'):
             raise ValueError('Unknown career task.')
@@ -830,7 +835,7 @@ class Tasks:
                 shutil.rmtree(folder)
                 raise ValueError('A photo could not be read. Use JPEG or PNG.') from None
             # Store only file references, not base64 image bodies, in the journal.
-            journal=dict(p,images=[str(i.name) for i in folder.glob('photo-*')])
+            journal=dict(p, images=[str(i.name) for i in folder.glob('photo-*')], reply=reply, languages=languages)
             db.execute('INSERT INTO tasks VALUES(?,?,?,?,?,?,?)',(key,kind,json.dumps(journal,sort_keys=True),'queued','Waiting for Codex.',None,now()))
             # Signature covers original input for idempotency, without retaining duplicate base64.
             db.execute('UPDATE tasks SET payload=? WHERE id=?',(json.dumps({'inputHash':hashlib.sha256(serialized.encode()).hexdigest(),'task':journal}),key))
@@ -846,8 +851,9 @@ class Tasks:
                 db.execute("UPDATE tasks SET status='running',message='Codex is working.' WHERE id=?",(key,))
             try:
                 posting=p['posting'] if kind=='analyze' else self.posting(p['postingId'])
+                languages = p.get('languages', ())
                 if kind=='cv':
-                    reason=closed_posting_reason(posting)
+                    reason=closed_posting_reason(posting, languages=languages)
                     if reason:
                         raise ValueError(f'This posting looks closed or expired (it says: "{reason}"). No CV was made.')
                 bank=self.bank_loader()
@@ -862,13 +868,18 @@ class Tasks:
                     if reader.automatic_read_disallowed(posting['link']):
                         fetched=(reader.READ_DISALLOWED,None)
                     else:
-                        try:fetched=self.link_reader(posting['link'])
-                        except Exception:fetched=None
+                        try:
+                            if self.link_reader is read_link:
+                                fetched = self.link_reader(posting['link'], languages=languages)
+                            else:
+                                fetched = self.link_reader(posting['link'])
+                        except Exception:
+                            fetched = None
                     code,fetched=fetched if isinstance(fetched,tuple) else (None,fetched)
                     if fetched:
                         pasted=posting.get('text','')
                         posting=dict(posting,text=((pasted+chr(10)*2) if pasted else '')+fetched[:40000-len(pasted)-2])
-                        observation,reason=posting_classifier()(200 if code is None else code,fetched)
+                        observation,reason=posting_classifier()(200 if code is None else code, fetched, languages=languages)
                         if observation=='closed_text':
                             closure_reason=reason
                         link_note='link'
@@ -884,7 +895,7 @@ class Tasks:
                 folder=self.folder/key
                 profile = policy.profile_at(ROOT) if kind == 'analyze' else None
                 out=self.runner(prompt_for(kind,posting,bank,p.get('sentiment',''),p.get('withoutSentiment',False),
-                                           profile=profile),kind,folder,[folder/name for name in p.get('images',[])])
+                                           profile=profile, reply=p.get('reply', 'en')),kind,folder,[folder/name for name in p.get('images',[])])
                 if not isinstance(out,dict):raise ValueError('Invalid answer.')
                 if kind=='analyze':
                     if not out.get('is_job_posting') or not out.get('readable'):
@@ -942,7 +953,7 @@ class Tasks:
                     if kind=='cv':
                         rationale=out.get('rationale')
                         if rationale is not None and (not isinstance(rationale,str) or not 80<=word_count(rationale)<=350):
-                            raise ValueError('The CV rationale must be 80 to 350 words of plain English. Try again.')
+                            raise ValueError('The CV rationale must be 80 to 350 words. Try again.')
                         # Exact cited text is an ordinary claim, even when mislabeled summary.
                         claims=[dict(claim,kind='bullet') if claim.get('kind')=='summary' and
                                 cv_claim_problem(dict(claim,kind='bullet'),bank) is None else claim

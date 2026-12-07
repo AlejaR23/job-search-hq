@@ -75,7 +75,7 @@ def listing_total(markdown):
     return int(found[0].replace(',', ''))
 
 
-def listing_rows(markdown, total, boards):
+def listing_rows(markdown, total, boards, languages=()):
     rows = []
     header = '| Title | Company | Location | Workplace | Type | Link |'
     lines = markdown.splitlines()
@@ -95,7 +95,8 @@ def listing_rows(markdown, total, boards):
             rows.append(dict(provider=SOURCE, posting_id=token, title=boards.clean_text(title, 200),
                              company=boards.clean_text(company, 200), place_text=boards.clean_text(location, 300),
                              work_mode=boards.clean_text(workplace, 20),
-                             remote=workplace.casefold() == 'remote' or boards.remote_location(location),
+                             remote=(workplace.casefold() == 'remote' or boards.remote_location(workplace, languages)
+                                     or boards.remote_location(location, languages)),
                              link=f'{ORIGIN}/view/{token}', description='', posted_on='', date_source='', open=None))
     if len(rows) > min(total, 30) or total and not rows:
         raise ValueError('Workable listing is missing its expected rows.')
@@ -317,7 +318,7 @@ def read(profile, queries, today, boards, fetch, skip_detail, *, prefs=None, mar
             markdown = request(f'{ORIGIN}/jobs.md?{urlencode(parameters)}', 'list')
             total = listing_total(markdown)
             run['total'] = total
-            found = listing_rows(markdown, total, boards)
+            found = listing_rows(markdown, total, boards, prefs.search['posting_languages'])
             run['posting_ids'] = list(dict.fromkeys(job['posting_id'] for job in found))
             for job in found:
                 rows.setdefault(job['posting_id'], job)

@@ -423,7 +423,7 @@ def confirm(profile, today, groups, boards, workable, fetch, fetch_workable, bac
             proven = True
         found = {}
         for raw in rows:
-            result = boards.normalize(board, raw, day)
+            result = boards.normalize(board, raw, day, languages=prefs.search['posting_languages'])
             if result is None or raw.get('isListed') is False:
                 continue
             result['description'] = result['description'] or boards.clean_text(

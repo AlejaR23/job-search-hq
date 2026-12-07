@@ -13,6 +13,8 @@ _spec = spec_from_file_location('source_preferences', Path(__file__).resolve().p
 _preferences = module_from_spec(_spec)
 _spec.loader.exec_module(_preferences)
 
+posting_text = _preferences._component('posting_text')
+
 LABEL = 'Employer careers pages'
 PACE, CAP, TIMEOUT = _preferences.TRANSPORT['careers_page']
 ATS = {'boards.greenhouse.io': 'greenhouse', 'job-boards.greenhouse.io': 'greenhouse',
@@ -23,9 +25,7 @@ LEAD_HOSTS = ('adzuna.com', 'jooble.org', 'careerjet.com', 'jobviewtrack.com', '
               'arbeitnow.com', 'caferemote.com', 'jobsdato.com', 'linkedin.com', 'himalayas.app', 'jobicy.com',
               'jobs.workable.com',
               'indeed.com', 'glassdoor.com', 'ziprecruiter.com', 'talent.com')
-CHALLENGE = re.compile(r'\bcaptcha\b|verify (?:that )?you are human|checking your browser|'
-                       r'just a moment|access denied|sign in to (?:view|continue)|'
-                       r'log in to (?:view|continue)|enable javascript and cookies', re.I)
+
 
 
 def host(url):
@@ -161,7 +161,7 @@ def field(value, limit=300):
     return ' '.join(value.split())[:limit] if isinstance(value, str) else ''
 
 
-def posting(raw, url, today):
+def posting(raw, url, today, languages=()):
     organization = raw.get('hiringOrganization')
     company = field(organization.get('name')) if isinstance(organization, dict) else ''
     title = field(raw.get('title'))
@@ -178,7 +178,7 @@ def posting(raw, url, today):
                 address_countries.append(field(country))
             locations += [field(address.get('addressLocality')), field(address.get('addressRegion')), field(country)]
     remote = raw.get('jobLocationType') == 'TELECOMMUTE' or any(
-        isinstance(part, str) and 'remote' in part.casefold() for part in locations)
+        isinstance(part, str) and posting_text.remote_location(part, languages) for part in locations)
     applicant_places = []
     if remote:
         locations.append('Remote')
@@ -209,8 +209,10 @@ def posting(raw, url, today):
     return job
 
 
-def read(fetch, urls, today=None, blocked=None, closed=lambda text: False, *, lead_hosts=()):
+def read(fetch, urls, today=None, blocked=None, closed=None, *, lead_hosts=(), languages=()):
     today = today or date.today()
+    if closed is None:
+        closed = lambda text: posting_text.closed_notice(text, languages)
     blocked = {} if blocked is None else blocked
     jobs, boards, errors, visited = [], [], [], set()
     pending = list(dict.fromkeys(urls))
@@ -245,8 +247,8 @@ def read(fetch, urls, today=None, blocked=None, closed=lambda text: False, *, le
         except (ValueError, RecursionError):
             errors.append('An employer page returned invalid structured data.')
             continue
-        visible = ' '.join(filter(None, page.visible))[:2000]
-        if (CHALLENGE.search(visible) or visible.lower() in ('sign in', 'log in', 'login')
+        visible = '\n'.join(filter(None, page.visible))[:2000]
+        if (posting_text.blocked_page(visible, languages)
                 or page.password_field and not structured):
             blocked[domain] = 'The site requires a CAPTCHA, bot check or sign-in.'
             blocked[host(final)] = blocked[domain]
@@ -255,7 +257,7 @@ def read(fetch, urls, today=None, blocked=None, closed=lambda text: False, *, le
         if board:
             boards.append(board)
         for raw in structured:
-            job = posting(raw, final, today)
+            job = posting(raw, final, today, languages)
             if job:
                 if not employer_provenance(final, job['company']):
                     job.update(open=False, lead=True)
@@ -270,7 +272,7 @@ def read(fetch, urls, today=None, blocked=None, closed=lambda text: False, *, le
                 continue
             if candidate and host(child) not in blocked:
                 boards.append(candidate)
-            elif (host(child) == host(final) and re.search(r'/(?:jobs?|careers?|vacanc\w*)/', urlsplit(child).path, re.I)
+            elif (host(child) == host(final) and posting_text.careers_path(urlsplit(child).path, languages)
                   and child not in visited and len(pending) < CAP):
                 pending.append(child)
     return jobs, blocked, boards, errors
