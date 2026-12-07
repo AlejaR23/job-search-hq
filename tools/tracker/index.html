@@ -539,7 +539,7 @@ body.is-dragging .board .col.over{border-color:var(--blue)}
 .board .bcard{position:relative;background:var(--card);border:1px solid var(--line);border-radius:var(--r,16px);padding:13px 13px 12px 13px;box-shadow:var(--shadow);display:flex!important;flex-direction:column!important;gap:9px!important;height:auto!important;min-height:auto!important;align-self:auto!important;justify-content:flex-start!important;cursor:grab;user-select:none;transition:transform .15s ease,box-shadow .15s ease,border-color .15s ease}
 :root:not([data-theme="light"]) .board .bcard{background:var(--card,#1a1d24);border-color:var(--line,#272c38);box-shadow:0 1px 3px rgba(0,0,0,.35),0 4px 12px rgba(0,0,0,.25)}
 .board .bcard:hover{transform:translateY(-1.5px);box-shadow:0 4px 12px rgba(0,0,0,.09),0 1px 3px rgba(0,0,0,.04);border-color:color-mix(in srgb,var(--ink) 25%,var(--line))}
-.board .bcard:has(.bcard-move-menu:not([hidden])){transform:none}
+.board .bcard:has(.bcard-move-menu:not([hidden])){transform:none;transition:none}
 :root:not([data-theme="light"]) .board .bcard:hover{border-color:color-mix(in srgb,var(--ink) 30%,var(--line));box-shadow:0 4px 16px rgba(0,0,0,.5)}
 .board .bcard:active{cursor:grabbing}
 .board .bcard:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
