@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Career HQ — Job Search HQ | Find the right jobs. Tailor your CV. Track what you sent.</title>
+  <meta name="description" content="Career HQ (Job Search HQ) brings your job opportunities together, keeps your search organized, scores roles against your own evidence, and drafts tailored one-page CVs and cover letters locally.">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0d12" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%234772ff'/%3E%3Cpath d='M9 12h14v11a2 2 0 0 1-2 2H11a2 2 0 0 1-2-2z' fill='%23fff'/%3E%3Cpath d='M13 12V9.5A1.5 1.5 0 0 1 14.5 8h3A1.5 1.5 0 0 1 19 9.5V12' stroke='%23fff' stroke-width='2' fill='none'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("careerHqLandingTheme");
+        if (saved === "dark" || saved === "light") {
+          document.documentElement.dataset.theme = saved;
+        }
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <!-- Navigation bar (Figma 1:3) -->
+  <header class="navbar" role="banner">
+    <div class="navbar-inner">
+      <a class="nav-brand" href="#top" aria-label="Career HQ home">
+        <span>Career HQ</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#overview">About us</a>
+        <a href="#download">Download</a>
+        <a href="https://github.com/CarlitosRed/job-search-hq" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button class="btn-demo" type="button" id="openDemoBtn"><span>View Demo</span></button>
+        <button class="btn-theme" type="button" id="themeToggle" aria-label="Switch to dark theme" title="Toggle light or dark theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/>
+          </svg>
+        </button>
+        <button class="btn-menu" type="button" id="mobileMenuBtn" aria-expanded="false" aria-controls="mobileNav" aria-label="Open navigation menu">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <nav class="mobile-nav" id="mobileNav" aria-label="Mobile navigation" hidden>
+      <a href="#overview">About us</a>
+      <a href="#features">Core features</a>
+      <a href="#download">Download</a>
+      <a href="https://github.com/CarlitosRed/job-search-hq" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <!-- Hero Section (Figma 1:2) -->
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-content">
+        <p class="hero-eyebrow">
+          Career HQ brings your opportunities together, keeps your search organized, and helps you assess each role against your experience.
+        </p>
+        <h1 class="hero-title" id="hero-title">
+          <span>Find the right jobs. Tailor your CV.</span>
+          <span class="accent">Track what you sent.</span>
+        </h1>
+        <p class="hero-subtitle">
+          Draft tailored résumés and cover letters with AI while staying in control of every step.
+        </p>
+      </div>
+    </section>
+
+    <!-- Overlapping Hero Screenshot + Dark Showcase Section (Figma Slide 16:9 - 1) -->
+    <section class="showcase-band" id="overview" aria-labelledby="showcase-heading">
+      <div class="hero-shot-wrap">
+        <div class="hero-shot-frame">
+          <img
+            id="heroShotImg"
+            src="assets/hq-overview-light.png"
+            width="1440"
+            height="868"
+            alt="Job Search HQ Overview dashboard showing stage tiles, Sankey application flow, and top opportunities"
+            fetchpriority="high"
+          >
+        </div>
+      </div>
+
+      <div class="showcase-black">
+        <div class="showcase-inner" id="showcaseCarousel">
+          <div class="showcase-left">
+            <h2 class="showcase-heading" id="showcase-heading">
+              A clearer way to manage your job search.
+            </h2>
+
+            <div class="showcase-copy" id="showcaseCopy" aria-live="polite">
+              <h3 class="showcase-slide-title" id="showcaseSlideTitle">Overview</h3>
+              <p class="showcase-slide-desc" id="showcaseSlideDesc">
+                Get a quick read on your search: application progress, promising roles, and items that need attention.
+              </p>
+            </div>
+
+            <div class="showcase-controls">
+              <div class="carousel-dots" role="tablist" aria-label="Showcase slides" id="showcaseDots">
+                <button type="button" role="tab" aria-selected="true" aria-label="Slide 1: Overview" data-slide="0"></button>
+                <button type="button" role="tab" aria-selected="false" aria-label="Slide 2: Board" data-slide="1"></button>
+                <button type="button" role="tab" aria-selected="false" aria-label="Slide 3: List" data-slide="2"></button>
+                <button type="button" role="tab" aria-selected="false" aria-label="Slide 4: Search" data-slide="3"></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="showcase-right">
+            <div class="showcase-frame" id="showcaseFrame" tabindex="0" aria-label="Focused Job Search HQ feature screenshot">
+              <div class="slide-track" id="showcaseTrack">
+                <div class="slide-item">
+                  <img src="assets/hq-showcase-overview.png" width="1340" height="720" alt="Job Search HQ Overview stage tiles and Sankey flow">
+                </div>
+                <div class="slide-item">
+                  <img src="assets/hq-showcase-board.png" width="1340" height="720" alt="Job Search HQ Kanban Board showing stage columns and Fit chips">
+                </div>
+                <div class="slide-item">
+                  <img src="assets/hq-showcase-list.png" width="1340" height="720" alt="Job Search HQ List view with role summary and Fit score breakdown">
+                </div>
+                <div class="slide-item">
+                  <img src="assets/hq-showcase-search.png" width="1340" height="720" alt="Job Search HQ Search Assistant for configured company boards">
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Features Dual Carousel Section (Figma Slide 16:9 - 2) -->
+    <section class="features" id="features" aria-labelledby="features-heading">
+      <div class="features-inner">
+        <p class="features-eyebrow">Core features</p>
+        <h2 class="features-heading" id="features-heading">
+          Tracking, metrics, charts. Everything for you to keep up with your Job hunt.
+        </h2>
+
+        <div class="features-grid" id="featuresGrid">
+          <!-- Left Feature Carousel Card -->
+          <article class="feature-card" id="leftFeatureCard" aria-label="Tracking and momentum features">
+            <div class="feature-card-media">
+              <div class="slide-track" id="leftFeatureTrack">
+                <div class="slide-item">
+                  <img src="assets/hq-cf-progress.png" width="1280" height="580" alt="Job Search HQ Overview stage tiles showing tracked, review, apply, applied, interview, offer, and rejected counts" loading="lazy">
+                </div>
+                <div class="slide-item">
+                  <img src="assets/hq-cf-charts.png" width="1280" height="680" alt="Job Search HQ Application progress donut chart showing percentage distribution across stages" loading="lazy">
+                </div>
+                <div class="slide-item">
+                  <img src="assets/hq-cf-cards.png" width="945" height="560" alt="Job Search HQ opportunity cards showing company, title, location, next step, fit score, and status" loading="lazy">
+                </div>
+              </div>
+            </div>
+
+            <div class="feature-card-scrim">
+              <div class="feature-card-copy" id="featureCopyLeft" aria-live="polite">
+                <h3 id="featureTitleLeft">Progress at a glance</h3>
+                <p id="featureCaptionLeft">
+                  See how many roles are being tracked, reviewed, applied to, or moving through interviews—all in one place.
+                </p>
+              </div>
+
+              <div class="carousel-dots card-dots" role="tablist" aria-label="Tracking feature slides" id="leftCardDots">
+                <button type="button" role="tab" aria-selected="true" aria-label="Progress at a glance" data-card="left" data-slide="0"></button>
+                <button type="button" role="tab" aria-selected="false" aria-label="Charts that show your momentum" data-card="left" data-slide="1"></button>
+                <button type="button" role="tab" aria-selected="false" aria-label="Opportunity cards with the details that matter" data-card="left" data-slide="2"></button>
+              </div>
+            </div>
+          </article>
+
+          <!-- Right Feature Carousel Card -->
+          <article class="feature-card" id="rightFeatureCard" aria-label="Pipeline workflow and Fit score features">
+            <div class="feature-card-media">
+              <div class="slide-track" id="rightFeatureTrack">
+                <div class="slide-item">
+                  <img src="assets/hq-cf-kanban.png" width="1310" height="760" alt="Job Search HQ Kanban pipeline board with Tracked, Review, Apply, and Skipped columns" loading="lazy">
+                </div>
+                <div class="slide-item">
+                  <img src="assets/hq-cf-stepper.png" width="760" height="520" alt="Job Search HQ role application progress stepper from Tracked through Offer" loading="lazy">
+                </div>
+                <div class="slide-item">
+                  <img src="assets/hq-cf-fit.png" width="760" height="680" alt="Job Search HQ 1 to 5 Fit score card with recommendation, quoted reasons, and verified evidence requirements" loading="lazy">
+                </div>
+              </div>
+            </div>
+
+            <div class="feature-card-scrim">
+              <div class="feature-card-copy" id="featureCopyRight" aria-live="polite">
+                <h3 id="featureTitleRight">A Kanban board built for your pipeline</h3>
+                <p id="featureCaptionRight">
+                  Move roles across stages and see where each opportunity stands, from first review to offer or outcome.
+                </p>
+              </div>
+
+              <div class="carousel-dots card-dots" role="tablist" aria-label="Pipeline feature slides" id="rightCardDots">
+                <button type="button" role="tab" aria-selected="true" aria-label="A Kanban board built for your pipeline" data-card="right" data-slide="0"></button>
+                <button type="button" role="tab" aria-selected="false" aria-label="A clear stepper for every role" data-card="right" data-slide="1"></button>
+                <button type="button" role="tab" aria-selected="false" aria-label="Fit scores with a useful next step" data-card="right" data-slide="2"></button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Final CTA (Figma Slide 16:9 - 3 top) -->
+    <section class="cta-section" id="download" aria-labelledby="cta-heading">
+      <div class="cta-inner">
+        <h2 class="cta-heading" id="cta-heading">
+          The <span class="accent">NEW</span> way to land the job you’ve been looking for.
+        </h2>
+
+        <div class="cta-buttons">
+          <button type="button" class="cta-uiverse-btn" id="openDownloadBtn">
+            <span>Download</span>
+          </button>
+          <a class="cta-uiverse-btn" href="https://github.com/CarlitosRed/job-search-hq" target="_blank" rel="noopener noreferrer">
+            <span>GitHub</span>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Rich Editorial Black Footer + Massive CAREER HQ wordmark -->
+  <footer class="site-footer" role="contentinfo">
+    <div class="footer-grid">
+      <div class="footer-brand-col">
+        <a class="footer-brand-name" href="#top">Career HQ</a>
+      </div>
+
+      <div class="footer-col">
+        <h3>Product</h3>
+        <ul>
+          <li><a href="#overview">Overview</a></li>
+          <li><a href="#features">Core features</a></li>
+          <li><button type="button" class="footer-link-btn" id="footerDemoBtn">View Demo Tour</button></li>
+          <li><button type="button" class="footer-link-btn" id="footerDownloadBtn">Download &amp; Quick Start</button></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h3>Capabilities</h3>
+        <ul>
+          <li><a href="#features" data-jump-card="left" data-jump-slide="0">Progress at a glance</a></li>
+          <li><a href="#features" data-jump-card="left" data-jump-slide="1">Momentum charts</a></li>
+          <li><a href="#features" data-jump-card="left" data-jump-slide="2">Opportunity cards</a></li>
+          <li><a href="#features" data-jump-card="right" data-jump-slide="0">Kanban pipeline board</a></li>
+          <li><a href="#features" data-jump-card="right" data-jump-slide="1">Milestone stepper</a></li>
+          <li><a href="#features" data-jump-card="right" data-jump-slide="2">1–5 Fit scores &amp; evidence</a></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h3>Documentation</h3>
+        <ul>
+          <li><a href="https://github.com/CarlitosRed/job-search-hq/blob/main/SETUP.md" target="_blank" rel="noopener noreferrer">Setup Guide (SETUP.md)</a></li>
+          <li><a href="https://github.com/CarlitosRed/job-search-hq/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener noreferrer">Architecture</a></li>
+          <li><a href="https://github.com/CarlitosRed/job-search-hq/blob/main/docs/design/screens.md" target="_blank" rel="noopener noreferrer">Screen Map</a></li>
+          <li><a href="https://github.com/CarlitosRed/job-search-hq/blob/main/docs/design/stages-and-rules.md" target="_blank" rel="noopener noreferrer">Stages &amp; Rules</a></li>
+          <li><a href="https://github.com/CarlitosRed/job-search-hq/blob/main/docs/design/try-it.md" target="_blank" rel="noopener noreferrer">Try with Demo Data</a></li>
+        </ul>
+      </div>
+
+      <div class="footer-col">
+        <h3>Open Source</h3>
+        <ul>
+          <li><a href="https://github.com/CarlitosRed/job-search-hq" target="_blank" rel="noopener noreferrer">GitHub Repository</a></li>
+          <li><a href="https://github.com/CarlitosRed/job-search-hq/releases" target="_blank" rel="noopener noreferrer">Releases</a></li>
+          <li><a href="https://github.com/CarlitosRed/job-search-hq/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contributing</a></li>
+          <li><a href="https://github.com/CarlitosRed/job-search-hq/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a></li>
+          <li><a href="https://github.com/CarlitosRed/job-search-hq/issues" target="_blank" rel="noopener noreferrer">Issues &amp; Feedback</a></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="footer-bottom-bar">
+      <p>© 2026 Job Search HQ · Open-source under the MIT License.</p>
+      <a href="#top">Back to top ↑</a>
+    </div>
+
+    <div class="footer-wordmark-wrap" aria-hidden="true">
+      <p class="footer-wordmark">CAREER HQ</p>
+    </div>
+  </footer>
+
+  <!-- Quick-Start / Download Dialog -->
+  <dialog class="hq-dialog" id="downloadDialog" aria-labelledby="downloadDialogTitle">
+    <div class="dialog-head">
+      <div>
+        <p class="dialog-kicker">Run locally on Windows</p>
+        <h3 id="downloadDialogTitle">Get Career HQ (Job Search HQ)</h3>
+      </div>
+      <button type="button" class="dialog-close" data-close-dialog="downloadDialog" aria-label="Close download dialog">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+          <path d="M6 6l12 12M18 6 6 18"/>
+        </svg>
+      </button>
+    </div>
+    <div class="dialog-body">
+      <p class="dialog-lead">
+        Your tracker, evidence files, and drafts stay on your own computer (<code>127.0.0.1:8770</code>) with optional HTTPS phone access.
+      </p>
+
+      <div class="install-steps">
+        <div class="install-step">
+          <span class="step-num">1</span>
+          <div>
+            <strong>Clone the repository or grab a release</strong>
+            <div class="code-row">
+              <code>git clone https://github.com/CarlitosRed/job-search-hq.git</code>
+              <button type="button" class="copy-btn" data-copy="git clone https://github.com/CarlitosRed/job-search-hq.git">Copy</button>
+            </div>
+          </div>
+        </div>
+        <div class="install-step">
+          <span class="step-num">2</span>
+          <div>
+            <strong>Install dependencies &amp; build the PC dashboard</strong>
+            <div class="code-row">
+              <code>pip install -r requirements.txt &amp;&amp; python tools/hq-dashboard/port_tracker.py --backend pc</code>
+              <button type="button" class="copy-btn" data-copy="pip install -r requirements.txt && python tools/hq-dashboard/port_tracker.py --backend pc">Copy</button>
+            </div>
+          </div>
+        </div>
+        <div class="install-step">
+          <span class="step-num">3</span>
+          <div>
+            <strong>Start your private desk on 127.0.0.1:8770</strong>
+            <div class="code-row">
+              <code>python tools/hq-dashboard/server.py</code>
+              <button type="button" class="copy-btn" data-copy="python tools/hq-dashboard/server.py">Copy</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <p class="dialog-live" id="copyStatus" aria-live="polite"></p>
+    </div>
+    <div class="dialog-foot">
+      <a class="cta-btn small" href="https://github.com/CarlitosRed/job-search-hq/blob/main/SETUP.md" target="_blank" rel="noopener noreferrer">Read SETUP.md</a>
+      <a class="cta-btn primary small" href="https://github.com/CarlitosRed/job-search-hq/releases" target="_blank" rel="noopener noreferrer">Download Release</a>
+    </div>
+  </dialog>
+
+  <!-- Demo Screen Gallery Dialog -->
+  <dialog class="hq-dialog demo-dialog" id="demoDialog" aria-labelledby="demoDialogTitle">
+    <div class="dialog-head">
+      <div>
+        <p class="dialog-kicker">Real App Screenshots</p>
+        <h3 id="demoDialogTitle">Job Search HQ — Screen Tour</h3>
+      </div>
+      <button type="button" class="dialog-close" data-close-dialog="demoDialog" aria-label="Close demo dialog">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+          <path d="M6 6l12 12M18 6 6 18"/>
+        </svg>
+      </button>
+    </div>
+    <div class="dialog-body">
+      <div class="demo-gallery-tabs" id="demoGalleryTabs" role="tablist" aria-label="Job Search HQ screens">
+        <button type="button" role="tab" aria-selected="true" data-demo-screen="0">Overview</button>
+        <button type="button" role="tab" aria-selected="false" data-demo-screen="1">List</button>
+        <button type="button" role="tab" aria-selected="false" data-demo-screen="2">Board</button>
+        <button type="button" role="tab" aria-selected="false" data-demo-screen="3">Job Drawer</button>
+        <button type="button" role="tab" aria-selected="false" data-demo-screen="4">Search</button>
+        <button type="button" role="tab" aria-selected="false" data-demo-screen="5">Documents &amp; CVs</button>
+        <button type="button" role="tab" aria-selected="false" data-demo-screen="6">Contacts</button>
+      </div>
+      <div class="demo-shot-stage">
+        <img id="demoGalleryImg" src="assets/hq-overview-light.png" width="1440" height="868" alt="Job Search HQ Overview screen">
+      </div>
+      <p class="demo-shot-caption" id="demoGalleryCaption">
+        Overview gives you stage counts, a Sankey pipeline summary, activity over time, and top-scored opportunities.
+      </p>
+    </div>
+    <div class="dialog-foot">
+      <button type="button" class="cta-btn small" data-close-dialog="demoDialog">Close</button>
+      <a class="cta-btn primary small" href="#overview" id="jumpOverviewBtn">Jump to Showcase</a>
+    </div>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
