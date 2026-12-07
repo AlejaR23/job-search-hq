@@ -241,6 +241,19 @@ def error_type(exc):
     return next(name for name, cls in reversed(ERRORS.items()) if isinstance(exc, cls))
 
 
+class FrozenRunClock:
+    """The time module, except that monotonic() stays at the run's start."""
+
+    def __init__(self, start):
+        self.start = start
+
+    def monotonic(self):
+        return self.start
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
 def install_clock(stack, day_time):
     class FrozenDate(date):
         @classmethod
@@ -384,6 +397,9 @@ def run_path(source, root, stamp, review, recorder, profile_path, http, complete
         stack.enter_context(patch('uuid.uuid4', lambda: uuid5(
             NAMESPACE_URL, f'job-search-hq-parity/{profile["id"]}/{stamp}/{review}/{next(identifiers)}')))
         daily = load_daily()
+        # The run stamps rows with start time plus elapsed seconds; hold elapsed at zero
+        # so a slow machine can't move a stamp to the next second between record and replay.
+        stack.enter_context(patch.object(daily, 'clock', FrozenRunClock(time.monotonic())))
         for links in (daily.link_fetch, daily.recheck.posting_reader(), daily.ai_shadow.engines.links):
             install_link_reads(stack, links, recorder, http is not None)
         checked = daily.daily_search.profiles.load(path)
