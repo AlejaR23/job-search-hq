@@ -60,6 +60,44 @@ def exclusion_reason(profile, job):
     return ''
 
 
+def work_mode_reason(profile, job, prefs=None):
+    prefs = prefs or preferences.resolve(profile)
+    mode = prefs.mode(job.get('work_mode'))
+    if not mode:
+        label = job.get('place_text', '')
+        mode = next((name for phrase, name in (('hybrid', 'hybrid'), ('on site', 'onsite'),
+                    ('onsite', 'onsite'), ('in office', 'onsite'), ('remote', 'remote'))
+                    if boards.phrase_matches(phrase, label)), None)
+    if not mode and job.get('remote'):
+        mode = 'remote'
+    if not prefs.accepts_mode(mode):
+        if relocation_match(profile, job.get('description', '')) and place_facts(profile, job)[0] == 'check':
+            return ''
+        return f'This posting is {mode}, which your work modes exclude.'
+    return ''
+
+
+def requisition_market(job, aliases=None):
+    labels = job.get('location_countries') or job.get('applicant_countries') or []
+    codes = {places.country(label, aliases) for label in labels} - {None}
+    location = job.get('place_text', '')
+    codes = codes or places.location_countries(location, aliases, sourced=bool(job.get('provider')))
+    return ','.join(sorted(codes)) if codes else places.region(location, aliases)
+
+
+def requisition_key(job):
+    return (*job_key(job['company'], job['title']), requisition_market(job))
+
+
+def daily_requisition_key(profile, job):
+    company, title = job_key(job['company'], job['title'])
+    market = requisition_market(job, profile.get('work_rules', {}).get('location_aliases', {}))
+    if 'sources' not in profile.get('search', {}) and not all(
+            code in preferences.ISO_COUNTRY_NAMES for code in market.split(',')):
+        market = ''
+    return (company, title, market) if market else (company, title)
+
+
 def place_facts(profile, job):
     rules = profile['work_rules']
     location, description = job['place_text'], job['description']
@@ -208,10 +246,10 @@ def posting_facts(profile, job, today, repeat=''):
     place, _ = place_facts(profile, job)
     if place != 'ok' and not (place == 'check' and relocation_match(profile, job['description'])):
         return 'The place where you can work could not be confirmed.'
-    return exclusion_reason(profile, job) or KEPT_FOR_REVIEW
+    return exclusion_reason(profile, job) or work_mode_reason(profile, job, prefs) or KEPT_FOR_REVIEW
 
 
-def tracker_repeats(tracker, profile_id):
+def tracker_repeats(tracker, profile_id, profile=None):
     """Read tracker identities from this profile's links and its manual jobs."""
     if tracker is None or not Path(tracker).is_file():
         return {}, {}
@@ -227,14 +265,16 @@ def tracker_repeats(tracker, profile_id):
         archived_id = {row[1] for row in db.execute('PRAGMA table_info(old_jobs)')}
         archived_id = 'original_job_id' if 'original_job_id' in archived_id else 'NULL'
         for table, ref in [('jobs', 'id'), ('old_jobs', archived_id)]:
-            for row_id, company, role, link, status in db.execute(
-                    f'SELECT {ref},company,role,link,status FROM {table}'):
+            fields = {row[1] for row in db.execute(f'PRAGMA table_info({table})')}
+            place_column = 'place' if 'place' in fields else 'NULL'
+            for row_id, company, role, link, status, place in db.execute(
+                    f'SELECT {ref},company,role,link,status,{place_column} FROM {table}'):
                 if row_id in owners and profile_id not in owners[row_id]:
                     continue
                 reason = (ARCHIVED if table == 'old_jobs' else SKIPPED if (status or '').casefold() == 'skipped'
                           else ON_TRACKER)
-                key = job_key(company, role)
-                if all(key) and titles.get(key) not in (SKIPPED, ARCHIVED):
+                key = daily_requisition_key(profile or {}, dict(company=company, title=role, place_text=place or ''))
+                if all(key[:2]) and titles.get(key) not in (SKIPPED, ARCHIVED):
                     titles[key] = reason
                 if link and links.get(link) not in (SKIPPED, ARCHIVED):
                     links[link] = reason
@@ -274,7 +314,7 @@ def save_search(db, profile, today, source, jobs, runs, previous, employer_keys,
                 job['posted_on'] = min(job['posted_on'], prior_date or first, first)
             prior_date = min(job['posted_on'], prior_date or job['posted_on'])
         job['earliest_posted_on'] = prior_date
-        title_key = job_key(job['company'], job['title'])
+        title_key = daily_requisition_key(profile, job)
         decision = posting_facts(profile, job, today, copy_reason(job, title_key) or job.get('fact_reason', ''))
         if decision == KEPT_FOR_REVIEW:
             winners.add(title_key)
@@ -300,7 +340,7 @@ def refresh_search_facts(db, profile, today, previous, saved, employer_keys, win
         search_job = old['provider'] == workable.SOURCE or old.get('discovery_only')
         if not search_job or key in saved or old.get('fact_reason') != KEPT_FOR_REVIEW:
             continue
-        title_key = job_key(old['company'], old['title'])
+        title_key = daily_requisition_key(profile, old)
         reason = posting_facts(profile, old, today, repeat_reason(old)
                                or (EMPLOYER_COPY if title_key in employer_keys else '')
                                or (SEARCH_COPY if title_key in winners else ''))
@@ -323,9 +363,10 @@ def follow_discovery(profile, today, feeds, known_keys, prior_keys, repeat_reaso
     discovered = (lead for leads, _, _ in feeds.values() for lead in leads.values())
     for position, lead in enumerate(discovered):
         key = job_key(lead['company'], lead['title'])
+        market_key = daily_requisition_key(profile, lead)
         reason = (repeat_reason(lead) or exclusion_reason(profile, lead)
-                  or (EMPLOYER_COPY if key in known_keys else '')
-                  or (SEARCH_COPY if key in prior_keys else '') or lead.get('fact_reason'))
+                  or (EMPLOYER_COPY if market_key in known_keys else '')
+                  or (SEARCH_COPY if market_key in prior_keys else '') or lead.get('fact_reason'))
         if (not reason and place_facts(profile, discovery.place_input(profile, lead))[0] != 'ok'
                 and not relocation_match(profile, lead.get('description', ''))):
             reason = discovery.PLACE_UNCONFIRMED
@@ -339,18 +380,31 @@ def follow_discovery(profile, today, feeds, known_keys, prior_keys, repeat_reaso
         ordered, key=lambda name: (*ordered[name][0][:2], -len(ordered[name])))}
     matches, errors = discovery.confirm(profile, today, groups, boards, workable, fetch, search_fetch,
                                         backlog_connect, job_key)
+    aliases = profile['work_rules'].get('location_aliases', {})
+    used = set()
     for leads, _, _ in feeds.values():
         for token, lead in leads.items():
             if lead.get('fact_reason'):
                 continue
             key = job_key(lead['company'], lead['title'])
-            if key in matches:
-                leads[token] = dict(matches.pop(key), discovery_only=True, found_by=lead['found_by'],
+            market = requisition_market(lead, aliases)
+            candidates = {requisition_market(job, aliases): job for job in matches.get(key, ())}
+            match = candidates.get(market)
+            if not match and len(candidates) == 1:
+                candidate_market, candidate = next(iter(candidates.items()))
+                codes = preferences.ISO_COUNTRY_NAMES
+                if not (market in codes and candidate_market in codes and market != candidate_market):
+                    match = candidate
+            confirmed = requisition_key(match) if match else None
+            if match and confirmed not in used:
+                leads[token] = dict(match, discovery_only=True, found_by=lead['found_by'],
                                     source_credit=lead['source_credit'], source_link=lead['source_link'],
                                     discovery_lead_identity=identity(lead))
-                prior_keys.add(key)
+                used.add(confirmed)
+                prior_keys.add(daily_requisition_key(profile, lead))
             else:
-                lead['fact_reason'] = SEARCH_COPY if key in prior_keys else errors.get(key[0], discovery.NOT_CONFIRMED)
+                repeated = daily_requisition_key(profile, lead) in prior_keys
+                lead['fact_reason'] = SEARCH_COPY if repeated else errors.get(key[0], discovery.NOT_CONFIRMED)
 
 
 def too_old(job, today, prefs=None):
@@ -374,7 +428,7 @@ def landing_set(profile, waiting):
     for job in sorted(waiting, key=order):
         if hide_unconfirmed_place(profile, job['place'], job['description']):
             continue
-        key = (job['company'], job_key('', job['title'])[1])
+        key = daily_requisition_key(profile, job)
         copies.setdefault(key, job)
     ranked = list(copies.values())
     selected, seen, company_counts = [], set(), {}
@@ -475,9 +529,10 @@ def boards_read(result):
 
 
 def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fetch=None, tracker=None,
-        discovery_fetch=None, review_queries=None, review_reads=None, jobicy_pages=None, workday_titles=()):
+        discovery_fetch=None, review_queries=None, review_reads=None, jobicy_pages=None, workday_titles=(),
+        prefs=None, profile_root=None, scoped_sources=False, market_turn=None):
     """Fetch and rank all candidates; return a landing set without importing it."""
-    prefs = preferences.resolve(profile)
+    prefs = prefs or preferences.resolve(profile)
     if isinstance(today, str):
         today = date.fromisoformat(today)
     day = today.isoformat()
@@ -503,16 +558,30 @@ def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fet
 
     shadow = review_queries is not None
     companies = profile['search'].get('companies', [])
-    sources = profile['search'].get('search_sources', [])
-    if shadow:
-        planned_queries = review_queries
-        sources = list(planned_queries)
+    planned_queries = review_queries or {}
+    legacy_sources = ('configured_boards', 'workday', *(planned_queries if shadow else
+                                                       profile['search'].get('search_sources', [])))
+    requested = legacy_sources if scoped_sources else prefs.effective_sources(legacy_sources)
+    skipped = {}
+    sources = []
+    for name in legacy_sources if shadow else dict.fromkeys((*legacy_sources, *requested)):
+        if name not in requested:
+            skipped[name] = 'This source was not selected.'
+        elif not scoped_sources and prefs.search_engines.get(name, {}).get('enabled') is False:
+            skipped[name] = 'This source is switched off.'
+        elif reason := prefs.source_mode_reason(name):
+            skipped[name] = reason
+        else:
+            sources.append(name)
+    companies = [board for board in companies if
+                 ('workday' if board['provider'] == 'workday' else 'configured_boards') in sources]
+    sources = [name for name in sources if name not in ('workday', 'configured_boards')]
     use_workable = workable.SOURCE in sources
     discovery_order = sources if shadow else discovery.LABELS
     discovery_sources = [source for source in discovery_order if source in discovery.LABELS and source in sources]
     if shadow and not (companies or sources):
-        return []
-    if len(companies) > 300 or not (companies or use_workable or discovery_sources):
+        return [(name, '', [], 0, reason) for name, reason in skipped.items()]
+    if len(companies) > 300:
         raise ValueError('Choose a search source or between one and 300 job boards.')
     ordinary = [i for i, company in enumerate(companies) if company['provider'] != 'workday']
     workday = [i for i, company in enumerate(companies) if company['provider'] == 'workday']
@@ -689,12 +758,13 @@ def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fet
 
     feeds = {}
     search_enabled = use_workable or bool(discovery_sources)
-    tracker_titles, tracker_links = tracker_repeats(tracker if search_enabled and not shadow else None, profile['id'])
-    employer_keys = {job_key(job['company'], job['title']) for job in fetched}
+    tracker_titles, tracker_links = tracker_repeats(
+        tracker if search_enabled and not shadow else None, profile['id'], profile)
+    employer_keys = {daily_requisition_key(profile, job) for job in fetched}
     prior_keys, landed_keys = set(), set()
 
     def repeat_reason(job):
-        key = job_key(job['company'], job['title'])
+        key = daily_requisition_key(profile, job)
         title_reason, link_reason = tracker_titles.get(key), tracker_links.get(job['link'])
         if link_reason in (SKIPPED, ARCHIVED):
             return link_reason
@@ -704,7 +774,7 @@ def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fet
         with connect(backlog) as db:
             for body, landed in db.execute('SELECT body,landed FROM search_backlog WHERE profile_id=?', (profile['id'],)):
                 job = json.loads(body)
-                key = job_key(job['company'], job['title'])
+                key = daily_requisition_key(profile, job)
                 if landed:
                     landed_keys.add(key)
                 if (discovery_sources and job.get('fact_reason') == KEPT_FOR_REVIEW and not job.get('gone')
@@ -718,22 +788,26 @@ def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fet
             if shadow:
                 return exclusion_reason(profile, job)
             return (repeat_reason(job)
-                    or (EMPLOYER_COPY if job_key(job['company'], job['title']) in employer_keys else '')
+                    or (EMPLOYER_COPY if daily_requisition_key(profile, job) in employer_keys else '')
                     or exclusion_reason(profile, job))
 
+        requests = planned_queries[workable.SOURCE] if shadow else queries
+        if not shadow and prefs.search['sources'] is not None:
+            requests = [dict(words=words, place=place) for words in queries for place in prefs.query_places()]
         search_jobs, search_runs, reading = workable.read(
-            profile, planned_queries[workable.SOURCE] if shadow else queries, today, boards,
-            search_fetch or partial(workable.fetch_text, boards=boards), skip_detail)
+            profile, requests, today, boards, search_fetch or partial(workable.fetch_text, boards=boards),
+            skip_detail, prefs=prefs, market_turn=market_turn)
         feeds[workable.SOURCE] = ({job['posting_id']: job for job in search_jobs},
-                                  {run['query']: run for run in search_runs}, reading)
+                                  {run.get('label', run['query']): run for run in search_runs}, reading)
 
     if discovery_sources:
         for source in discovery_sources:
             feeds[source] = discovery.read(source, profile, planned_queries[source] if shadow else queries,
                                           countries.values(), boards,
                                           discovery_fetch or partial(discovery.fetch_json, boards=boards),
-                                          partial(connect, backlog), shadow=shadow, jobicy_pages=jobicy_pages)
-        workable_keys = {job_key(job['company'], job['title']) for job in search_jobs
+                                          partial(connect, backlog), shadow=shadow, jobicy_pages=jobicy_pages,
+                                          prefs=prefs, day=today, market_turn=market_turn)
+        workable_keys = {daily_requisition_key(profile, job) for job in search_jobs
                          if job['open'] is True and not job.get('fact_reason')}
         follow_discovery(profile, today, {source: feeds[source] for source in discovery_sources},
                          set() if shadow else employer_keys | workable_keys, prior_keys, repeat_reason,
@@ -742,7 +816,7 @@ def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fet
         if updates or facet_updates:
             with connect(backlog) as db, db:
                 save_workday_progress(db, updates, detail_updates, facet_updates)
-        results = []
+        results = [(name, '', [], 0, reason) for name, reason in skipped.items()]
         if review_reads is not None:
             review_reads.extend(row for row in board_reads if row)
         for source in sources:
@@ -752,14 +826,30 @@ def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fet
                         (board_reads[i] or {}).get('reason', 'This board could not be read.'))
                        for i, company in enumerate(companies))
         return results
+    extras = [name for name in sources if name not in (workable.SOURCE, *discovery.LABELS)]
+    if extras:
+        engines = load_component('search_engines')
+        options, stopped, _ = engines.configured_options(prefs.search_engines, profile_root)
+        plan = dict(queries=[], employers=[], filters=[])
+        for name, _, jobs, count, reason in engines.find(
+                profile, plan, today, backlog, options, prefs=prefs, selected_sources=extras,
+                profile_root=profile_root, board_fetch=fetch, stopped=stopped,
+                confirmed_boards=[dict(job, open=True) for job in fetched]):
+            if name not in extras:
+                continue
+            fetched.extend(job for job in jobs if job.get('open') is True)
+            board_reads.append(dict(provider=name, board=name, read='partial' if reason else 'complete',
+                                    rows=count, reason=reason, search_only=True))
+    board_reads.extend(dict(provider=name, board=name, read='skipped', rows=0, reason=reason, search_only=True)
+                       for name, reason in skipped.items())
     if search_enabled:
-        tracker_titles, tracker_links = tracker_repeats(tracker, profile['id'])
+        tracker_titles, tracker_links = tracker_repeats(tracker, profile['id'], profile)
 
     with connect(backlog) as db, db:
         db.execute('BEGIN IMMEDIATE')
         previous = {key: (first_seen, json.loads(body), landed) for key, first_seen, body, landed in
                     db.execute('SELECT identity,first_seen,body,landed FROM search_backlog WHERE profile_id=?', (profile['id'],))}
-        landed_keys = {job_key(job['company'], job['title']) for _, job, landed in previous.values() if landed}
+        landed_keys = {daily_requisition_key(profile, job) for _, job, landed in previous.values() if landed}
 
         fact_winners = set()
         # A listing-only read can use the list ID while a detail read uses a
@@ -801,7 +891,7 @@ def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fet
                     job['date_source'] = old[1]['date_source']
             if job.get('gone'):
                 continue
-            title_key = job_key(job['company'], job['title'])
+            title_key = daily_requisition_key(profile, job)
             repeat = repeat_reason(job)
             if title_key in fact_winners and not repeat:
                 repeat = 'Another employer board already has this posting.'
@@ -809,7 +899,7 @@ def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fet
             if job['fact_reason'] == KEPT_FOR_REVIEW:
                 fact_winners.add(title_key)
             ranked = None
-            if exclusion_reason(profile, job):
+            if exclusion_reason(profile, job) or work_mode_reason(profile, job, prefs):
                 counts['excluded'] += 1
             elif too_old(job, today, prefs):
                 counts['too_old'] += 1
@@ -831,7 +921,7 @@ def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fet
             reading['kept'] = sum(reason == KEPT_FOR_REVIEW for reason in decisions.values())
             if source in discovery.LABELS:
                 reading['hidden'] = dict(Counter(reason for reason in decisions.values() if reason != KEPT_FOR_REVIEW))
-            winners.update(job_key(job['company'], job['title']) for job in jobs.values()
+            winners.update(daily_requisition_key(profile, job) for job in jobs.values()
                            if job['fact_reason'] == KEPT_FOR_REVIEW)
             board_reads.append(reading)
         refresh_search_facts(db, profile, today, previous, saved, employer_keys, winners, repeat_reason)
@@ -839,7 +929,8 @@ def run(profile, fetch, backlog, today, mark_landed=False, wait=2, *, search_fet
         for (body,) in db.execute('SELECT body FROM search_backlog WHERE profile_id=? AND landed=0', (profile['id'],)).fetchall():
             job = json.loads(body)
             if (job['provider'] == workable.SOURCE or job.get('discovery_only') or job.get('gone') or too_old(job, today, prefs)
-                    or exclusion_reason(profile, job) or repeat_reason(job) in (SKIPPED, ARCHIVED)):
+                    or exclusion_reason(profile, job) or work_mode_reason(profile, job, prefs)
+                    or repeat_reason(job) in (SKIPPED, ARCHIVED)):
                 continue
             ranked = rank(profile, job)
             if ranked:
@@ -884,7 +975,8 @@ def main():
             try:
                 profile = profiles.load(args.profile)
                 result = run(profile, boards.fetch_json, args.backlog, date.today(),
-                             tracker=args.profile.parent / 'work' / 'applications-tracker.sqlite3')
+                             tracker=args.profile.parent / 'work' / 'applications-tracker.sqlite3',
+                             prefs=preferences.resolve(profile, root=args.profile.parent), profile_root=args.profile.parent)
                 if args.mark_landed:
                     result['metadata']['counts']['backlog_waiting'] -= len(result['landing'])
                 stream.write(json.dumps(result, ensure_ascii=False, indent=2) + '\n')

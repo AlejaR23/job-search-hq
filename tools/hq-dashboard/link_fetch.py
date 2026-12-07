@@ -29,7 +29,7 @@ MANUAL_POSTING_MESSAGE = READ_DISALLOWED_REASON + ' Paste the posting text or ad
 def automatic_read_disallowed(url, hosts=None):
     """Match a listed hostname or its subdomains, including DNS spelling variants."""
     if hosts is None:
-        hosts = _owner_settings().load()['no_automatic_read_hosts']
+        hosts = _owner_settings().automatic_read_hosts()
     try:
         host = urlsplit(url or '').hostname or ''
         host = unquote(host).encode('idna').decode('ascii').lower().rstrip('.')

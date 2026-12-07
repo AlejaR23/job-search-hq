@@ -19,3 +19,43 @@ request budgets.
 | Workday | Individual employer site and location facets offered by that site. | Local date filtering, with engine page and time budgets. API and quotas unverified. | Public career sites may have employer-specific terms. |
 | RSS, jobsdato, LinkedIn alerts and employer pages | Coverage depends on the feed, saved alert or employer site. | Local date filtering when publication dates are available. Provider limits unverified. | Review the source's own terms. Alerts and discovery results are lead inputs. |
 | Agent and web search | Market specified in the prompt or search query. | Prompt or query constraints guide discovery. Employer confirmation checks the age. | Account-specific access, limits and terms. |
+
+## Select sources for a profile
+
+An existing profile with no `search.sources` uses the earlier dispatch for
+its runner. Set `search.sources` to a list of source IDs to choose the exact
+set, or to `[]` to turn off optional sources. A source can still need API
+credentials, employer boards, feeds or a supported market.
+
+For a new profile, run the following command from the app folder and edit
+the resulting profile before searching.
+
+```powershell
+python tools/hq-dashboard/search_profile.py --starter examples/profile-example-operations.json --output profile.json
+```
+
+The starter list offers configured boards, Workday, employer careers pages,
+Workable, Himalayas, Jobicy, Remotive, Remote OK, Arbeitnow, and RSS. It omits
+remote-only feeds when the chosen work modes exclude remote. Copy any
+[starter employer board examples](../examples/starter-employer-boards.json)
+you want into `search.companies`. To use CafeRemote or another feed, add its
+URL to `search_engines.rss_feeds.urls` in your settings.
+
+Use `search_engines.adzuna.markets` or `search_engines.careerjet.locales` to
+map a specific place or country to a provider code. For example,
+`{"Spain": "es"}` maps Spain to Adzuna's documented market, and
+`{"Spain": "es_ES"}` explicitly selects a Careerjet locale. Without a
+mapping, these sources derive the market from a country in the profile.
+Careerjet's derived locales are unverified. The run reports skipped
+markets and provider errors.
+
+Use `search.market_priority` to order preferred markets. An empty list
+rotates the starting market between review runs and by date in the legacy runner.
+`work_rules.work_modes` accepts remote, hybrid and on-site. An empty list
+allows any mode. Postings with an unknown mode remain eligible for review.
+
+Platform read restrictions are separate from the profile owner's
+`no_automatic_read_hosts` settings list. New starter profiles begin with
+an empty list. Profiles using legacy dispatch keep the earlier bundled
+host list until the user sets their own list. Existing per-host safeguards
+still apply to public requests.

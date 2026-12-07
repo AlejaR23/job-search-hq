@@ -41,7 +41,7 @@ FictionalStudioRemoteDirect
 
 class TextLeadEngines(unittest.TestCase):
     def test_rss_freshness_and_last_title_separator(self):
-        rows = list(engines.load('rss_feeds').read(Mock(return_value=RSS), [], {}, day=DAY))
+        rows = list(engines.load('rss_feeds').read(Mock(return_value=RSS), [], {'urls': [FEED]}, day=DAY))
         self.assertEqual([(row['title'], row['company']) for row in rows],
                          [('Research at Scale', 'Fable Workshop'), ('Reporting Analyst', '')])
 
@@ -74,7 +74,7 @@ class TextLeadEngines(unittest.TestCase):
           <entry><title>Old Role</title><link href="https://feeds.example.invalid/jobs/2"/>
             <published>2026-11-15T18:00:00Z</published><updated>2026-12-05T10:00:00Z</updated>
           </entry></feed>'''
-        row, = engines.load('rss_feeds').read(Mock(return_value=atom), [], {}, day=DAY)
+        row, = engines.load('rss_feeds').read(Mock(return_value=atom), [], {'urls': [FIXTURE]}, day=DAY)
         self.assertEqual(row['url'], 'https://feeds.example.invalid/jobs/1')
         self.assertEqual(row['company'], 'Fable Workshop')
 
@@ -139,9 +139,9 @@ class TextLeadEngines(unittest.TestCase):
         defaults = engines.search.settings.load()['search_engines']
         for name in ('rss_feeds', 'jobsdato'):
             self.assertIn(name, engines.FEEDS)
-            self.assertTrue(engines.enabled(defaults, name))
             self.assertFalse(engines.enabled({name: {'enabled': False}}, name))
-        self.assertEqual(defaults['rss_feeds']['urls'], [FEED])
+        # No feed is built in any more: a user adds the feeds they want.
+        self.assertEqual(defaults['rss_feeds'].get('urls', []), [])
         custom = b'''<rss><channel><item><title>Research Analyst at Fable Workshop</title>
         <link>https://feed-aggregator.example.invalid/jobs/1</link>
         <pubDate>Fri, 4 Dec 2026 10:00:00 GMT</pubDate></item></channel></rss>'''

@@ -229,11 +229,14 @@ def add_review(xlsx, owner, jobs, today):
                 token += '@' + job['repost_date']
             identity = (owner, provider, board, token)
             job_id = storage.job_for_posting(*identity)
-            active = list(db.execute('SELECT id,company,role,link FROM jobs'))
+            active = list(db.execute('SELECT id,company,role,place,link FROM jobs'))
             if job_id not in {row['id'] for row in active}:
-                key = daily_search.job_key(job['company'], job['title'])
-                job_id = next((row['id'] for row in active if row['link'] == job['link']
-                               or daily_search.job_key(row['company'], row['role']) == key), None)
+                key = daily_search.requisition_key(job)
+                link = job['link'].split('#', 1)[0]
+                job_id = next((row['id'] for row in active if (row['link'] or '').split('#', 1)[0] == link
+                               or key[-1] and daily_search.requisition_key(
+                                   dict(company=row['company'], title=row['role'], place_text=row['place'] or '')) == key),
+                              None)
             if job_id is None:
                 prepared = dict(job, first_seen=today.isoformat(), lane='', score=0, judge=True,
                                 place='ok', place_sentence='', matched_titles=[], matched_duties=[])

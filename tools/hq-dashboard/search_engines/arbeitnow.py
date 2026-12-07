@@ -1,6 +1,6 @@
 ﻿"""Arbeitnow job leads."""
 
-LABEL, PACE, CAP, TIMEOUT = 'Arbeitnow', 2, 1, 12
+LABEL = 'Arbeitnow'
 
 
 def enabled(settings):

@@ -2,12 +2,19 @@
 from datetime import date
 from html import unescape
 from html.parser import HTMLParser
+from importlib.util import module_from_spec, spec_from_file_location
 import json
+from pathlib import Path
 import re
 from urllib.parse import parse_qs, urljoin, urlsplit
 import unicodedata
 
-LABEL, PACE, CAP, TIMEOUT = 'Employer careers pages', 0.35, 140, 10
+_spec = spec_from_file_location('source_preferences', Path(__file__).resolve().parents[1] / 'user_prefs.py')
+_preferences = module_from_spec(_spec)
+_spec.loader.exec_module(_preferences)
+
+LABEL = 'Employer careers pages'
+PACE, CAP, TIMEOUT = _preferences.TRANSPORT['careers_page']
 ATS = {'boards.greenhouse.io': 'greenhouse', 'job-boards.greenhouse.io': 'greenhouse',
        'boards-api.greenhouse.io': 'greenhouse', 'jobs.lever.co': 'lever', 'api.lever.co': 'lever',
        'jobs.ashbyhq.com': 'ashby', 'api.ashbyhq.com': 'ashby', 'apply.workable.com': 'workable',

@@ -1,0 +1,10 @@
+[
+  {"label": "GitLab", "provider": "greenhouse", "board": "gitlab", "found_by": "Starter board example"},
+  {"label": "Canonical", "provider": "greenhouse", "board": "canonical", "found_by": "Starter board example"},
+  {"label": "Grafana Labs", "provider": "greenhouse", "board": "grafanalabs", "found_by": "Starter board example"},
+  {"label": "Figma", "provider": "greenhouse", "board": "figma", "found_by": "Starter board example"},
+  {"label": "Datadog", "provider": "greenhouse", "board": "datadog", "found_by": "Starter board example"},
+  {"label": "Asana", "provider": "greenhouse", "board": "asana", "found_by": "Starter board example"},
+  {"label": "Elastic", "provider": "greenhouse", "board": "elastic", "found_by": "Starter board example"},
+  {"label": "Included Health", "provider": "lever", "board": "includedhealth", "found_by": "Starter board example"}
+]

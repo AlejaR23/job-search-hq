@@ -137,14 +137,15 @@ class Usage:
                        (count, count * SEARCH_PRICE, request_id))
 
 
-def context(profile, queries, employers, choices, allowed):
+def context(profile, queries, employers, choices, allowed, *, prefs=None):
+    prefs = prefs or preferences.resolve(profile)
     rules = profile['work_rules']
-    places = [rules['home_country'], 'Remote', *rules['authorized_countries']]
-    if rules.get('relocation_wish'):
-        places.append('Abroad with relocation')
     return dict(
         roles=[title for lane in profile['goals']['lanes'] for title in lane['titles'] if allowed(title)][:40],
-        places=[place for place in dict.fromkeys(places) if allowed(place)][:20],
+        places=[place for place in prefs.query_places() if allowed(place)][:20],
+        remote_regions=[region for region in rules.get('remote_regions', ())
+                        if prefs.wants_remote_queries and allowed(region)][:20],
+        work_modes=[mode for mode in sorted(prefs.work_modes) if allowed(mode)],
         queries=[{'words': row['words'], 'place': row['place']} for row in queries[:30]
                  if allowed(row['words']) and (not row['place'] or allowed(row['place']))],
         employers=[row['name'] for row in employers[:15] if allowed(row['name'])],

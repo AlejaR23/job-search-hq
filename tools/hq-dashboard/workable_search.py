@@ -1,7 +1,9 @@
 """Read the bounded Workable search and posting endpoints for daily review."""
 from datetime import date, datetime
 from html.parser import HTMLParser
+from importlib.util import module_from_spec, spec_from_file_location
 import json
+from pathlib import Path
 import re
 import time
 from urllib.error import HTTPError
@@ -13,10 +15,11 @@ SOURCE = 'workable_search'
 ORIGIN = 'https://jobs.workable.com'
 UUID = r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 CONTROL = re.compile(r'[\x00-\x1f\x7f-\x9f]')
-LIST_LIMIT = 25
-DETAIL_LIMIT = 40
-PAUSE = 1.5
-RUN_SECONDS = 180
+
+_spec = spec_from_file_location('workable_preferences', Path(__file__).with_name('user_prefs.py'))
+_preferences = module_from_spec(_spec)
+_spec.loader.exec_module(_preferences)
+LIST_LIMIT, DETAIL_LIMIT, PAUSE, RUN_SECONDS = _preferences.WORKABLE_BUDGET
 
 
 class ViewRedirect(HTTPRedirectHandler):
@@ -91,6 +94,7 @@ def listing_rows(markdown, total, boards):
             token = match[1]
             rows.append(dict(provider=SOURCE, posting_id=token, title=boards.clean_text(title, 200),
                              company=boards.clean_text(company, 200), place_text=boards.clean_text(location, 300),
+                             work_mode=boards.clean_text(workplace, 20),
                              remote=workplace.casefold() == 'remote' or boards.remote_location(location),
                              link=f'{ORIGIN}/view/{token}', description='', posted_on='', date_source='', open=None))
     if len(rows) > min(total, 30) or total and not rows:
@@ -189,6 +193,8 @@ def posting_data(markup, job, today, boards):
     organization = next(records(data.get('hiringOrganization')), {})
     location_type = data.get('jobLocationType')
     remote = location_type == 'TELECOMMUTE' or isinstance(location_type, list) and 'TELECOMMUTE' in location_type
+    if remote:
+        job['work_mode'] = 'remote'
     countries, locations, address_countries = [], [], []
     if remote:
         for country in records(data.get('applicantLocationRequirements')):
@@ -219,7 +225,7 @@ def posting_data(markup, job, today, boards):
                else ' · '.join(locations)[:300], description='\n'.join(filter(None, sections))[:20000])
 
 
-def read(profile, queries, today, boards, fetch, skip_detail):
+def read(profile, queries, today, boards, fetch, skip_detail, *, prefs=None, market_turn=None):
     """Return unique findings, per-query totals and one board-read record."""
     deadline = time.monotonic() + RUN_SECONDS
     next_request = 0
@@ -260,34 +266,48 @@ def read(profile, queries, today, boards, fetch, skip_detail):
         reading['reason'] = 'Workable had no search phrases to read.'
         return [], runs, reading
 
-    prefs = boards.load_component('user_prefs').resolve(profile)
+    prefs = prefs or _preferences.resolve(profile)
     recent = dict(day_range=prefs.posting_age_days('review'))
-    scope = dict(recent, location=profile['work_rules']['home_country'].strip())
     guard_reason = 'Workable location filter could not be confirmed.'
     try:
         worldwide = listing_total(request(f'{ORIGIN}/jobs.md?{urlencode(recent)}', 'list'))
-        scoped = listing_total(request(f'{ORIGIN}/jobs.md?{urlencode(scope)}', 'list'))
     except (OSError, ValueError, boards.HTTPException) as error:
         reading['reason'] = f'{guard_reason} {problem(error)}'
         return [], runs, reading
-    if not worldwide or scoped * 2 > worldwide:
-        reading['reason'] = guard_reason
-        return [], runs, reading
 
-    for request_query in queries:
-        if isinstance(request_query, dict):
-            query = request_query['words']
-            place = request_query['place']
+    home = profile['work_rules']['home_country'].strip()
+    markets = list(dict.fromkeys(prefs.profile_countries()))
+    scoped_queries = []
+    for query in queries:
+        if isinstance(query, dict):
+            scoped_queries.append(query)
         else:
-            query, place = request_query, ''
-        if remaining['list'] <= 0:
-            reading['reason'] = 'Workable reached its listing request limit.'
-            break
+            scoped_queries.extend(dict(words=query, place=place) for place in markets)
+    queries = prefs.rotate_queries(scoped_queries, today, turn=market_turn)
+    multiple_markets = len({row['place'] or home for row in queries}) > 1
+    market_checks, skipped = {}, []
+    for request_query in queries:
+        query, place = request_query['words'], request_query['place'] or home
         run = dict(query=query, total=None, reason='', posting_ids=[])
+        if multiple_markets:
+            run['label'] = f'{query} ({place})'
+        if remaining['list'] <= 0:
+            skipped.append(f'Skipped {place} because Workable reached its listing request limit.')
+            continue
+        relocation = place == 'Abroad with relocation'
+        scope = dict(recent, location=place) if not relocation else recent
+        key = prefs.market_key(place)
+        if key not in market_checks and not relocation:
+            try:
+                scoped = listing_total(request(f'{ORIGIN}/jobs.md?{urlencode(scope)}', 'list'))
+                market_checks[key] = '' if worldwide and scoped * 2 <= worldwide else guard_reason
+            except (OSError, ValueError, boards.HTTPException) as error:
+                market_checks[key] = f'{guard_reason} {problem(error)}'
+        if reason := market_checks.get(key):
+            skipped.append(f'{place}: {reason}')
+            continue
         runs.append(run)
-        parameters = dict(scope, query=query)
-        if place:
-            parameters['location'] = place
+        parameters = dict(scope, query=query + ' relocation' if relocation else query)
         try:
             markdown = request(f'{ORIGIN}/jobs.md?{urlencode(parameters)}', 'list')
             total = listing_total(markdown)
@@ -297,17 +317,17 @@ def read(profile, queries, today, boards, fetch, skip_detail):
             for job in found:
                 rows.setdefault(job['posting_id'], job)
         except (OSError, ValueError, boards.HTTPException) as error:
-            run['reason'] = problem(error)
+            reason = problem(error)
+            run['reason'] = f'{place}: {reason}'
             if reading['http_status'] == 403:
-                reading['reason'] = run['reason']
-                break
+                market_checks[key] = reason
     queries_read = any(not run['reason'] for run in runs)
     for job in rows.values():
         reason = skip_detail(job)
         if reason:
             job['fact_reason'] = reason
             continue
-        if reading.get('http_status') == 403 or remaining['detail'] <= 0 or time.monotonic() >= deadline:
+        if remaining['detail'] <= 0 or time.monotonic() >= deadline:
             job['read_reason'] = 'Workable stopped before the posting could be checked.'
             reading['reason'] = reading['reason'] or job['read_reason']
             continue
@@ -326,7 +346,8 @@ def read(profile, queries, today, boards, fetch, skip_detail):
             run['reason'] = next((rows[token]['read_reason'] for token in run['posting_ids']
                                   if rows[token].get('read_reason')), '')
     reading['rows'] = len(rows)
-    reading['reason'] = reading['reason'] or next((run['reason'] for run in runs if run['reason']), '')
+    reading['reason'] = ' '.join(dict.fromkeys(reason for reason in
+                                 [reading['reason'], *skipped, *(run['reason'] for run in runs)] if reason))
     if queries_read:
         reading['read'] = 'partial' if reading['reason'] else 'complete'
     return list(rows.values()), runs, reading

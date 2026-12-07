@@ -280,12 +280,15 @@ def run_locked(root, now, fetch, force, trigger, config, slot, link_check, compl
             result = saved
             if result is None:
                 result = daily_search.run(profile, fetch, backlog, slot, mark_landed=False,
-                                          tracker=work / 'applications-tracker.sqlite3')
+                                          tracker=work / 'applications-tracker.sqlite3', profile_root=root,
+                                          prefs=daily_search.preferences.resolve(profile, root=root))
                 snapshot.parent.mkdir(parents=True, exist_ok=True)
                 temp = snapshot.with_suffix('.tmp')
                 temp.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
                 temp.replace(snapshot)
-            total = len(profile['search']['companies'])
+            total = sum(not row.get('search_only') for row in result.get('boards', []))
+            if 'boards' not in result:
+                total = len(profile['search']['companies'])
             failed = len(result['source_errors'])
             detail = f'{total - failed} of {total} job boards read; {failed} could not be checked completely.'
             workday = result['metadata'].get('workday', {})
@@ -303,6 +306,8 @@ def run_locked(root, now, fetch, force, trigger, config, slot, link_check, compl
             for row in result.get('boards', []):
                 label = daily_search.discovery.LABELS.get(row['provider'])
                 if not label:
+                    if row.get('search_only') and row['provider'] != daily_search.workable.SOURCE and row.get('reason'):
+                        detail += f" {row['board']}: {row['reason']}"
                     continue
                 discovery_failed |= row['read'] == 'failed'
                 hidden = ', '.join(f"{count} ({reason.rstrip('.')})" for reason, count in row['hidden'].items())
@@ -409,7 +414,7 @@ def run_locked(root, now, fetch, force, trigger, config, slot, link_check, compl
             return 'done', detail
 
         def search_for_owner(profile, readings):
-            owner = settings.load(root, defaults_root=settings.app_root())
+            owner = settings.load(root, defaults_root=settings.app_root(), merge_search_engines=True)
             evidence = judge.judge_evidence(root, owner['excluded_evidence_ids'])
             profile = dict(profile, owner_name=owner.get('owner_name'),
                            owner_short_name=owner.get('owner_short_name'), owner_contact=owner.get('owner_contact'))
@@ -419,7 +424,8 @@ def run_locked(root, now, fetch, force, trigger, config, slot, link_check, compl
                                  work / 'applications-tracker.sqlite3', work / 'ai-usage.sqlite3',
                                  ask, fetch=None if fetch is daily_search.boards.fetch_json else fetch,
                                  settings=owner.get('search_engines'), profile_root=root,
-                                 board_reads=readings, jobicy_pages=jobicy_pages)
+                                 board_reads=readings, jobicy_pages=jobicy_pages,
+                                 prefs=daily_search.preferences.resolve(profile, owner))
 
         for step in config['before']:
             if phase('before:' + step['name'], lambda step=step: command_step(step, root)) == 'failed':

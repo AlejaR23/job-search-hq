@@ -3,7 +3,10 @@
 Daily Workday searches use the profile's home and authorized countries.
 Set newest_first to false on a Workday company to read past the date cutoff.
 """
+import argparse
+from copy import deepcopy
 from datetime import date
+from functools import cache
 import importlib.util
 import json
 from pathlib import Path
@@ -17,6 +20,23 @@ WORKDAY_DEFAULTS = {'workday_page_pause_seconds': 1.5,
                     'workday_run_budget_seconds': 1500}
 PROVIDERS = ('greenhouse', 'lever', 'ashby', 'workday')
 SEARCH_SOURCES = ('workable_search', 'himalayas', 'jobicy')
+
+
+@cache
+def preferences():
+    spec = importlib.util.spec_from_file_location('profile_preferences', Path(__file__).with_name('user_prefs.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def starter_profile(profile):
+    """Seed a profile during setup. Loading an existing file does not seed it."""
+    profile = deepcopy(profile)
+    prefs = preferences().resolve(profile)
+    profile.setdefault('search', {}).setdefault('sources', [
+        name for name in preferences().STARTER_SOURCES if not prefs.source_mode_reason(name)])
+    return profile
 
 
 def workday_countries(profile):
@@ -147,6 +167,9 @@ def load(path):
     for key in ('sources', 'market_priority', 'posting_languages', 'lead_hosts'):
         if key in search:
             words(search[key], 'search.' + key)
+    if isinstance(search.get('sources'), list) and any(
+            isinstance(name, str) and name not in preferences().CAPABILITIES for name in search['sources']):
+        problems.append('search.sources must name supported sources from docs/sources.md.')
     if 'allow_undated_leads' in search and type(search['allow_undated_leads']) is not bool:
         problems.append('search.allow_undated_leads must be true or false.')
     if search.get('date_basis', 'earliest') not in ('earliest', 'posting_date'):
@@ -155,9 +178,10 @@ def load(path):
     if any(source not in SEARCH_SOURCES for source in sources):
         problems.append('search.search_sources may only include ' + ', '.join(SEARCH_SOURCES) + '.')
     review_enabled = search.get('review_queue', search.get('ai_shadow')) is True
-    companies = items(search.get('companies', [] if sources or review_enabled else None),
-                      'search.companies', not sources and not review_enabled)
-    if sources or review_enabled:
+    optional_boards = sources or review_enabled or 'sources' in search
+    companies = items(search.get('companies', [] if optional_boards else None),
+                      'search.companies', not optional_boards)
+    if optional_boards:
         search.setdefault('companies', companies)
     if len(companies) > 300:
         problems.append('search.companies may have at most 300 boards.')
@@ -220,3 +244,20 @@ def load(path):
     if problems:
         raise ProfileError(problems)
     return profile
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Copy a new profile with an explicit starter source list.')
+    parser.add_argument('--starter', type=Path, required=True, help='Profile template to copy.')
+    parser.add_argument('--output', type=Path, required=True, help='New profile path.')
+    args = parser.parse_args()
+    try:
+        profile = starter_profile(load(args.starter))
+        with args.output.open('x', encoding='utf-8') as stream:
+            stream.write(json.dumps(profile, ensure_ascii=False, indent=2) + '\n')
+    except (OSError, ValueError) as error:
+        parser.exit(1, str(error) + '\n')
+
+
+if __name__ == '__main__':
+    main()

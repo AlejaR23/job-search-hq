@@ -1,5 +1,6 @@
 """Resolve portable engine preferences while retaining legacy dispatch defaults."""
 from copy import deepcopy
+from collections import defaultdict
 import importlib.util
 from pathlib import Path
 import re
@@ -14,6 +15,13 @@ def _component(name):
 
 
 ISO_COUNTRY_NAMES = _component('iso_country_names').ISO_COUNTRY_NAMES
+_sources = _component('source_capabilities')
+CAPABILITIES = _sources.CAPABILITIES
+STARTER_SOURCES = _sources.STARTER_SOURCES
+PLATFORM_NO_READ_HOSTS = _sources.PLATFORM_NO_READ_HOSTS
+TRANSPORT = _sources.TRANSPORT
+DISCOVERY_BUDGETS = _sources.DISCOVERY_BUDGETS
+WORKABLE_BUDGET = _sources.WORKABLE_BUDGET
 REVIEW_AGE = 14
 LEGACY_AGE = 45
 ARCHIVE_AGE = 60
@@ -122,6 +130,89 @@ class UserPrefs:
             alias = next((target for name, target in aliases.items() if place_key(name) == place_key(value)), value)
             return country_code(alias)
         return None
+
+    def effective_sources(self, legacy):
+        selected = self.search['sources']
+        return tuple(dict.fromkeys(legacy if selected is None else selected))
+
+    @property
+    def work_modes(self):
+        return {self.mode(mode) or place_key(mode) for mode in self.work_rules['work_modes']}
+
+    @staticmethod
+    def mode(value):
+        return {
+            'on site': 'onsite', 'onsite': 'onsite', 'in office': 'onsite', 'office': 'onsite',
+            'hybrid': 'hybrid', 'remote': 'remote', 'telecommute': 'remote', 'telecommuting': 'remote',
+        }.get(place_key(value)) if isinstance(value, str) else None
+
+    @property
+    def wants_remote_queries(self):
+        return 'remote' in self.work_modes or (not self.work_modes and bool(self.work_rules.get('remote_regions')))
+
+    def accepts_mode(self, mode):
+        return not mode or not self.work_modes or mode in self.work_modes
+
+    def source_mode_reason(self, name):
+        if CAPABILITIES[name].get('remote_only') and not self.accepts_mode('remote'):
+            return 'This source only has remote jobs, which your work modes exclude.'
+        return ''
+
+    def transport(self, name):
+        return TRANSPORT[name]
+
+    def query_places(self):
+        rules = self.work_rules
+        places = list(self.profile_countries())
+        if self.wants_remote_queries:
+            places[1:1] = ['Remote']
+        if rules.get('relocation_wish'):
+            places.append('Abroad with relocation')
+        return list(dict.fromkeys(places))
+
+    def profile_countries(self):
+        return tuple(filter(None, (self.work_rules.get('home_country'),
+                                   *self.work_rules.get('authorized_countries', ()))))
+
+    def market_key(self, place):
+        return self.country_code(place) or (
+            self.country_code(place.rsplit(',', 1)[-1]) if ',' in place else None) or place_key(place)
+
+    def rotate_queries(self, rows, day, *, turn=None):
+        """Visit each market once before using another phrase in that market."""
+        groups = defaultdict(list)
+        for row in rows:
+            groups[self.market_key(row['place'])].append(row)
+        priorities = list(dict.fromkeys(map(self.market_key, self.search['market_priority'])))
+        ordered = [key for key in priorities if key in groups]
+        rest = sorted(key for key in groups if key not in ordered)
+        if rest:
+            offset = (day.toordinal() if turn is None else turn) % len(rest)
+            ordered.extend(rest[offset:] + rest[:offset])
+        return [groups[key][index] for index in range(max(map(len, groups.values()), default=0))
+                for key in ordered if index < len(groups[key])]
+
+    def source_market(self, name, place):
+        """Return the provider code and whether its coverage is unverified."""
+        key = self.market_key(place)
+        profile_codes = {self.country_code(country) for country in self.profile_countries()}
+        options = self.search_engines.get(name, {})
+        mapping = options.get('markets' if name == 'adzuna' else 'locales', {})
+        explicit = next((value.strip() for label, value in mapping.items()
+                         if self.market_key(label) == key), None)
+        # A single market the user set by hand ("country" or "locale") is an explicit
+        # choice for every place, not a silent fallback, so it is still honoured.
+        single = options.get('country' if name == 'adzuna' else 'locale')
+        if not explicit and isinstance(single, str) and single.strip():
+            explicit = single.strip()
+        code = key if key in profile_codes else None
+        if name == 'adzuna':
+            market = (explicit or code or '').lower()
+            return (market if market in CAPABILITIES[name]['markets'] else None), False
+        if explicit:
+            return (explicit if re.fullmatch(r'[a-z]{2}_[A-Z]{2}', explicit) else None), False
+        language = 'es' if code in _sources.SPANISH_LOCALE_COUNTRIES else _sources.LOCALE_LANGUAGE_HINTS.get(code, 'en')
+        return (f'{language}_{code}' if code else None), bool(code)
 
     @property
     def posting_date_first(self):
