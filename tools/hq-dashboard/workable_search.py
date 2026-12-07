@@ -189,7 +189,7 @@ def posting_data(markup, job, today, boards):
     organization = next(records(data.get('hiringOrganization')), {})
     location_type = data.get('jobLocationType')
     remote = location_type == 'TELECOMMUTE' or isinstance(location_type, list) and 'TELECOMMUTE' in location_type
-    countries, locations = [], []
+    countries, locations, address_countries = [], [], []
     if remote:
         for country in records(data.get('applicantLocationRequirements')):
             name = clean(country.get('name'), 200)
@@ -202,11 +202,15 @@ def posting_data(markup, job, today, boards):
             for address in records(location.get('address')):
                 country = address.get('addressCountry')
                 if isinstance(country, dict):
-                    country = country.get('name')
+                    country = country.get('identifier') or country.get('name')
+                if isinstance(country, str) and country.strip():
+                    address_countries.append(country)
                 fields = [clean(address.get('addressLocality'), 100),
                           clean(address.get('addressRegion'), 100), clean(country, 100)]
                 if any(fields):
                     locations.append(', '.join(filter(None, fields)))
+    if address_countries:
+        job['location_countries'] = address_countries
     sections = [clean(data.get(key), 20000) for key in ('description', 'requirementsSection', 'benefitsSection')]
     job.update(open=not expired, posted_on=day, date_source=SOURCE if day else '',
                title=clean(data.get('title'), 200) or job['title'],
@@ -256,7 +260,8 @@ def read(profile, queries, today, boards, fetch, skip_detail):
         reading['reason'] = 'Workable had no search phrases to read.'
         return [], runs, reading
 
-    recent = dict(day_range=14)
+    prefs = boards.load_component('user_prefs').resolve(profile)
+    recent = dict(day_range=prefs.posting_age_days('review'))
     scope = dict(recent, location=profile['work_rules']['home_country'].strip())
     guard_reason = 'Workable location filter could not be confirmed.'
     try:

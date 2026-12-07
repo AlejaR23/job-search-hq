@@ -153,7 +153,7 @@ def insert_job(storage, job, meta, identity, *, review=False):
     return job_id
 
 
-def land_jobs(storage, snapshot, today):
+def land_jobs(storage, snapshot, today, *, prefs=None):
     db, meta = storage.db, snapshot['metadata']
     report = dict(ok=True, **dict.fromkeys(('added', 'merged', 'known', 'skipped_duplicates',
                                          'skipped_archived', 'skipped_old', 'marked_landed'), 0))
@@ -173,7 +173,9 @@ def land_jobs(storage, snapshot, today):
             landed.append(job)
             seen.add(job['link'])
             continue
-        if not freshness.in_window(freshness.age_days(job['posted_on'], job['first_seen'], today)):
+        age = freshness.age_days(job['posted_on'], job['first_seen'], today, prefs=prefs,
+                                 date_source=job.get('date_source'))
+        if not freshness.in_window(age, prefs=prefs):
             report['skipped_old'] += 1
         elif key in live:
             storage.link_posting(live[key], *identity, link=job['link'], seen=job['first_seen'], source='search', title=job['title'], place=job['place_text'])
@@ -250,11 +252,12 @@ def add_review(xlsx, owner, jobs, today):
     return identities
 
 
-def land(xlsx, snapshot_path, backlog_path, apply=False, today=None):
+def land(xlsx, snapshot_path, backlog_path, apply=False, today=None, *, prefs=None):
     today = date.fromisoformat(today) if isinstance(today, str) else today or date.today()
     snapshot = json.loads(Path(snapshot_path).read_text(encoding='utf-8'))
     validate(snapshot, today)
     xlsx = Path(xlsx)
+    prefs = prefs or freshness.preferences.resolve(root=daily_search.settings.data_root())
     target = store.db_path(xlsx)
     if not target.is_file():
         return dict(ok=False, message=f'The tracker database {target.name} does not exist. Migrate the workbook first.',
@@ -272,7 +275,7 @@ def land(xlsx, snapshot_path, backlog_path, apply=False, today=None):
                         step(storage.db)
             with storage.db:
                 storage.db.execute('BEGIN IMMEDIATE')
-                report, landed = land_jobs(storage, snapshot, today)
+                report, landed = land_jobs(storage, snapshot, today, prefs=prefs)
         finally:
             storage.close()
     if apply:

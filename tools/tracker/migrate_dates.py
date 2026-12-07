@@ -31,7 +31,8 @@ def database_backup(db, xlsx):
     return str(target)
 
 
-def fill(db):
+def fill(db, *, prefs=None):
+    prefs = prefs or freshness.preferences.resolve()
     report = {'ok': True, 'jobs': 0, 'old_jobs': 0,
               'filled': {'posted_on': 0, 'date_source': 0, 'first_seen': 0},
               'by_source': {}, 'no_posted_date': 0, 'would_archive': 0, 'backup': None}
@@ -70,8 +71,9 @@ def fill(db):
                 report['by_source'][source_name] = report['by_source'].get(source_name, 0) + 1
                 if row['posted_on'] in (None, ''):
                     report['no_posted_date'] += 1
-                age = freshness.age_days(row['posted_on'], row['first_seen'], today)
-                if age is not None and age > freshness.ARCHIVE_DAYS and row['status'] in freshness.ARCHIVE_STAGES:
+                age = freshness.age_days(row['posted_on'], row['first_seen'], today, prefs=prefs,
+                                         date_source=row['date_source'])
+                if age is not None and age > prefs.tracker['archive_after_days'] and row['status'] in freshness.ARCHIVE_STAGES:
                     report['would_archive'] += 1
     if any(report['filled'].values()):
         db.execute("UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='revision'")
@@ -95,7 +97,7 @@ def migrate(xlsx, apply=False):
         working.row_factory = sqlite3.Row
         with working:
             working.execute('BEGIN IMMEDIATE' if apply else 'BEGIN')
-            report = fill(working)
+            report = fill(working, prefs=freshness.preferences.resolve(root=freshness.data_root()))
         report['backup'] = backup
         return report
     finally:

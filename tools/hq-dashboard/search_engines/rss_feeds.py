@@ -1,4 +1,10 @@
 """Read recent job leads from configured RSS and Atom feeds."""
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+
+_spec = spec_from_file_location('source_preferences', Path(__file__).resolve().parents[1] / 'user_prefs.py')
+_preferences = module_from_spec(_spec)
+_spec.loader.exec_module(_preferences)
 from datetime import date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from http.client import HTTPException
@@ -54,9 +60,9 @@ def publication_day(value):
             return None
 
 
-def read(fetch, queries, settings, *, day=None):
+def read(fetch, queries, settings, *, day=None, max_age_days=_preferences.REVIEW_AGE):
     day = day or date.today()
-    cutoff = day - timedelta(days=14)
+    cutoff = day - timedelta(days=max_age_days)
     configured = settings.get('urls', [DEFAULT_URL])
     if not isinstance(configured, list):
         return

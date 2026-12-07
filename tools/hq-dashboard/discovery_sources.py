@@ -87,7 +87,7 @@ def region_matches(name, label):
                product(*(tuple(word[:size] for size in range(1, min(len(word), 3) + 1)) for word in words)))
 
 
-def jobicy_geo(profile, payload, countries):
+def jobicy_geo(profile, payload, countries, places=None):
     locations = payload.get('locations') if isinstance(payload, dict) else None
     if not isinstance(locations, list):
         raise ValueError('Unreadable Jobicy locations.')
@@ -98,9 +98,15 @@ def jobicy_geo(profile, payload, countries):
         name, slug = location.get('geoName'), location.get('geoSlug')
         if isinstance(name, str) and isinstance(slug, str) and re.fullmatch(r'[a-z0-9-]{1,80}', slug):
             supported.append((name, slug))
+    aliases = profile['work_rules'].get('location_aliases', {})
     for name in [*profile['work_rules']['remote_regions'], *countries]:
         for label, slug in supported:
-            if slug != 'anywhere' and (region_matches(name, label) or region_matches(name, slug)):
+            if slug == 'anywhere':
+                continue
+            if region_matches(name, label) or region_matches(name, slug):
+                return slug
+            if places and (places.region(name, aliases) == places.region(label, aliases)
+                           or places.country(name, aliases) == (places.country(label, aliases) or '')):
                 return slug
     return ''
 
@@ -188,7 +194,7 @@ def read(source, profile, queries, countries, boards, fetch, backlog_connect, *,
 
     if is_jobicy:
         try:
-            geo = jobicy_geo(profile, request(JOBICY_LOCATIONS), countries)
+            geo = jobicy_geo(profile, request(JOBICY_LOCATIONS), countries, boards.load_component('places'))
         except (OSError, ValueError, boards.HTTPException, RecursionError, LimitReached) as error:
             status = problem(error)
             if status in (403, 429):
@@ -348,8 +354,11 @@ def confirm(profile, today, groups, boards, workable, fetch, fetch_workable, bac
                   if fetch_workable is None else fetch_workable)
     read_text = partial(request, partial(text_fetch, deadline=budget.deadline))
 
+    prefs = boards.load_component('user_prefs').resolve(profile)
+
     def look_workable(company, titles):
-        query = urlencode(dict(query=company, day_range=14, location=profile['work_rules']['home_country'].strip()))
+        query = urlencode(dict(query=company, day_range=prefs.posting_age_days('review'),
+                               location=profile['work_rules']['home_country'].strip()))
         markup = read_text('GET', f'{workable.ORIGIN}/jobs.md?{query}')
         name = job_key(company, '')[0]
         candidates = {}

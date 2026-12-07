@@ -51,8 +51,6 @@ WORKDAY_DETAIL_LIMIT = 40
 WORKDAY_LARGE_BOARD = 2000
 WORKDAY_REVIEW_PAGE_LIMIT = 40
 WORKDAY_TITLE_PROBE_LIMIT = 8
-REVIEW_WINDOW_DAYS = 14
-SEARCH_WINDOW_DAYS = 45
 WORKDAY_ORDER_MARGIN_DAYS = 7
 STOP_WORDS = {'the', 'and', 'or', 'for', 'with', 'jobs', 'job', 'roles', 'role', 'to', 'in', 'a', 'an'}
 
@@ -264,7 +262,7 @@ def workday_date(value, today):
     return (today - timedelta(days=count)).isoformat()
 
 
-def country_facet(facets, countries):
+def country_facet(facets, countries, aliases=None):
     """Return the advertised country filter and the profile countries it covers."""
     def groups(value, nested=False):
         if isinstance(value, dict):
@@ -279,6 +277,13 @@ def country_facet(facets, countries):
             for child in value:
                 yield from groups(child, nested)
 
+    places = load_component('places')
+    expected = {}
+    for name in countries:
+        normalized = places.country(name, aliases)
+        if normalized:
+            expected.setdefault(normalized, set()).add(name)
+
     matches = []
     for name, choices, country in groups(facets):
         ids, covered = {}, set()
@@ -288,9 +293,10 @@ def country_facet(facets, countries):
             token, label = choice.get('id'), choice.get('descriptor')
             if isinstance(token, str) and token and isinstance(label, str):
                 label = label.strip().casefold()
-                if label in countries:
+                matching = {label} if label in countries else expected.get(places.country(label, aliases), set())
+                if matching:
                     ids[token] = None
-                    covered.add(label)
+                    covered.update(matching)
         if country or ids:
             matches.append((name, list(ids), country, covered))
     if not matches:
@@ -367,7 +373,7 @@ class WorkdayQueue:
 def board_rows(source, fetch=fetch_json, detail_match=None, today=None, home_first=None, *,
                start_offset=0, page_pause=None, board_budget=None, run_deadline=None, known_links=None,
                detail_first=False, failed_details=None, countries=None, saved_facets=None, queue=None,
-               review=False, search_titles=()):
+               review=False, search_titles=(), prefs=None):
     """Shared board adapters; detail_match gates the bounded Workday detail reads."""
     url = source_url(source)
     provider = source['provider']
@@ -387,7 +393,7 @@ def board_rows(source, fetch=fetch_json, detail_match=None, today=None, home_fir
             board_budget = defaults['workday_board_budget_seconds']
     reader = workday_rows(source, url, fetch, detail_match, today, home_first,
                           start_offset, page_pause, board_budget, run_deadline, known_links,
-                          detail_first, failed_details, countries, saved_facets, queue, review, search_titles)
+                          detail_first, failed_details, countries, saved_facets, queue, review, search_titles, prefs)
     if queue is not None:
         return reader
     with _WORKDAY_SLOT:
@@ -399,7 +405,7 @@ def board_rows(source, fetch=fetch_json, detail_match=None, today=None, home_fir
 
 def workday_rows(source, url, fetch, detail_match, today, home_first,
                  start_offset, page_pause, board_budget, run_deadline, known_links,
-                 detail_first, failed_details, countries, saved_facets, queue, review, search_titles):
+                 detail_first, failed_details, countries, saved_facets, queue, review, search_titles, prefs=None):
     # Legacy entries only contain IDs. Discover again unless the cache proves coverage.
     if not (countries and saved_facets and saved_facets.get('countries') == sorted(countries)
             and saved_facets.get('filter')):
@@ -409,7 +415,8 @@ def workday_rows(source, url, fetch, detail_match, today, home_first,
     rows, offset, total = BoardRows(), start_offset, None
     known_links = known_links or {}
     today = today or date.today()
-    window = REVIEW_WINDOW_DAYS if review else SEARCH_WINDOW_DAYS
+    prefs = prefs or load_component('user_prefs').resolve()
+    window = prefs.posting_age_days('review' if review else 'legacy')
     cutoff = (today - timedelta(days=window)).isoformat()
     stop_before = (today - timedelta(days=window + WORKDAY_ORDER_MARGIN_DAYS)).isoformat()
     started = time.monotonic()
@@ -650,7 +657,7 @@ def workday_rows(source, url, fetch, detail_match, today, home_first,
                 raise BoardReadError('returned an invalid posting count', 200)
             if discover_country:
                 discover_country = False
-                selected, covered = country_facet(data.get('facets'), countries)
+                selected, covered = country_facet(data.get('facets'), countries, prefs.work_rules['location_aliases'])
                 if not selected and rediscovery_error and rows.rows_read:
                     raise rediscovery_error
                 rows.country_scoped = selected is not None
@@ -944,6 +951,7 @@ def discover(query, fetcher=fetch_source, sources=None, progress=None):
         policy = profile['search'] if profile else profiles.WORKDAY_DEFAULTS
         workday_options = dict(page_pause=policy['workday_page_pause_seconds'],
                                board_budget=policy['workday_board_budget_seconds'],
+                               prefs=load_component('user_prefs').resolve(profile),
                                run_deadline=time.monotonic() + policy['workday_run_budget_seconds'])
 
     def detail_match(title, text):

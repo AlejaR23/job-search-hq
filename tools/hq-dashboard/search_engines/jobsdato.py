@@ -1,4 +1,10 @@
 """Read recent leads from the jobsdato agent search endpoint."""
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+
+_spec = spec_from_file_location('source_preferences', Path(__file__).resolve().parents[1] / 'user_prefs.py')
+_preferences = module_from_spec(_spec)
+_spec.loader.exec_module(_preferences)
 from datetime import date, timedelta
 import re
 from unicodedata import normalize
@@ -24,7 +30,7 @@ def company_from_slug(title, slug):
     return company.replace('-', ' ').strip() if '-at-' in slug else ''
 
 
-def read(fetch, queries, settings, *, day=None):
+def read(fetch, queries, settings, *, day=None, max_age_days=_preferences.REVIEW_AGE):
     day = day or date.today()
     terms = dict.fromkeys(' '.join(part for part in (query['words'], query.get('place')) if part)
                          for query in queries)
@@ -48,7 +54,7 @@ def read(fetch, queries, settings, *, day=None):
             days = int(age[1] or 0)
             if age[2] and age[2].lower() == 'hour':
                 days //= 24
-            if days <= 14:
+            if days <= max_age_days:
                 seen.add(url)
                 yield dict(url=url, title=title.strip(), company=company,
                            posted_on=(day - timedelta(days=days)).isoformat())

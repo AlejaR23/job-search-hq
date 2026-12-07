@@ -32,7 +32,7 @@ class ReviewSearch(unittest.TestCase):
         self.profile['work_rules']['home_country'] = 'Fableland'
         self.profile['goals']['lanes'][0]['titles'] = ['Research Analyst']
         self.job = dict(company='Fable Workshop', title='Research Analyst', provider='careers_page',
-                        posting_id='1', link='https://jobs.example.invalid/1', date_source='careers_page',
+                        posting_id='1', link='https://jobs.fable-workshop.example/1', date_source='careers_page',
                         posted_on=self.day.isoformat(), place_text='Fableland', remote=False, open=True,
                         description='Requires 10 years of experience.', found_by='Employer website')
 
@@ -109,7 +109,7 @@ class ReviewSearch(unittest.TestCase):
                          (200, 'text/html', '<h1>Sign in to view this job</h1>')):
             with self.subTest(response=response):
                 fetch = Mock(return_value=response)
-                result = careers.read(fetch, [self.job['link'], 'https://jobs.example.invalid/2'])
+                result = careers.read(fetch, [self.job['link'], 'https://jobs.fable-workshop.example/2'])
                 fetch.assert_called_once()
                 self.assertTrue(result[1])
 
@@ -319,7 +319,7 @@ class ReviewSearch(unittest.TestCase):
         with closing(sqlite3.connect(tracker)) as db, db:
             db.execute('CREATE TABLE jobs (id,company,role,link,status,posted_on,place)')
             db.executemany('INSERT INTO jobs VALUES (?,?,?,?,?,?,?)', [
-                (number, company, self.job['title'], f'https://jobs.example.invalid/{number}', status, posted, place)
+                (number, company, self.job['title'], f'https://jobs.fable-workshop.example/{number}', status, posted, place)
                 for number, (company, status, posted, place) in enumerate([
                     ('Ready Workshop', 'Tracked', recent, 'Fableland'),
                     ('Old Workshop', 'Tracked', old, 'Fableland'),

@@ -377,7 +377,7 @@ def fact_reason(profile, job, day, *, filters=()):
                   and job.get('date_source') in DATE_SOURCES and posted <= day.isoformat())
     if not known_date and not job.get('workday_list_30_plus'):
         return 'The employer posting date could not be confirmed.'
-    window = search.boards.REVIEW_WINDOW_DAYS
+    window = search.preferences.resolve(profile).posting_age_days('review')
     if not known_date or (day - date.fromisoformat(posted)).days > window:
         return f'The employer posting is older than {window} days.'
     if not any(titles for _, titles, _ in search.lane_matches(profile, job['title'], '')):
@@ -386,8 +386,7 @@ def fact_reason(profile, job, day, *, filters=()):
     if reason:
         return reason
     place, _ = search.place_facts(profile, job)
-    rules = profile['work_rules']
-    relocation = rules.get('relocation_wish') and search.offers_help(job['description'])
+    relocation = search.relocation_match(profile, job['description'])
     if (search.hide_unconfirmed_place(profile, place, job['description'])
             or place != 'ok' and not (place != 'out' and relocation)):
         return 'The place where you can work could not be confirmed.'
@@ -538,7 +537,8 @@ def enqueue(profile, day, backlog, tracker, batches, *, run_id=None, replay=Fals
 
 def review(backlog, owner, day=None, profile=None):
     day = day or date.today()
-    first_day = (day - timedelta(days=search.boards.REVIEW_WINDOW_DAYS)).isoformat()
+    window = search.preferences.resolve(profile).posting_age_days('review')
+    first_day = (day - timedelta(days=window)).isoformat()
     with database(backlog) as db:
         jobs, filters = [], active_filters(db, owner)
         filtered_out = []
