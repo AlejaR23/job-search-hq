@@ -99,9 +99,12 @@ a{color:var(--blue-ink)}
 .right{display:flex;align-items:center;justify-content:flex-end;gap:8px;min-width:0;width:100%;justify-self:end}
 .actions{display:flex;align-items:center;gap:8px;flex:none}
 @media (min-width:901px) and (max-width:1280px){
- .top-in{grid-template-columns:auto minmax(0,1fr) auto;gap:10px;padding-inline:16px}
+ .top-in{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:10px;padding-inline:16px}
  .seg{gap:2px}
  .seg button{padding:7px 9px;gap:5px;font-size:13px}
+ .right{min-width:0;overflow:hidden}
+ .search{flex:0 1 auto}
+ .search:hover,.search:focus-within,.search:has(input:not(:placeholder-shown)){width:100%;max-width:260px;flex:0 1 260px}
  .actions{gap:6px}
  .actions .btn,.actions #fbtn{padding-inline:8px}
  .actions .btn .l{display:none}
@@ -536,6 +539,7 @@ body.is-dragging .board .col.over{border-color:var(--blue)}
 .board .bcard{position:relative;background:var(--card);border:1px solid var(--line);border-radius:var(--r,16px);padding:13px 13px 12px 13px;box-shadow:var(--shadow);display:flex!important;flex-direction:column!important;gap:9px!important;height:auto!important;min-height:auto!important;align-self:auto!important;justify-content:flex-start!important;cursor:grab;user-select:none;transition:transform .15s ease,box-shadow .15s ease,border-color .15s ease}
 :root:not([data-theme="light"]) .board .bcard{background:var(--card,#1a1d24);border-color:var(--line,#272c38);box-shadow:0 1px 3px rgba(0,0,0,.35),0 4px 12px rgba(0,0,0,.25)}
 .board .bcard:hover{transform:translateY(-1.5px);box-shadow:0 4px 12px rgba(0,0,0,.09),0 1px 3px rgba(0,0,0,.04);border-color:color-mix(in srgb,var(--ink) 25%,var(--line))}
+.board .bcard:has(.bcard-move-menu:not([hidden])){transform:none}
 :root:not([data-theme="light"]) .board .bcard:hover{border-color:color-mix(in srgb,var(--ink) 30%,var(--line));box-shadow:0 4px 16px rgba(0,0,0,.5)}
 .board .bcard:active{cursor:grabbing}
 .board .bcard:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
@@ -1845,8 +1849,10 @@ function render(){const keep=$$("textarea[data-note][data-dirty='1']").map(t=>[t
  const openRequirements=$$(".judge-requirements[open]").map(d=>d.closest("[data-k]").dataset.k);
  const rounds=$$(".round input[data-field]").filter(t=>t.value!==t.defaultValue||t===document.activeElement).map(t=>[t.closest("[data-k]").dataset.k,t.closest(".round").dataset.id,t.dataset.field,t.value,t===document.activeElement,t.selectionStart,t.selectionEnd,t.selectionDirection]);
  const focused=document.activeElement;
+ const openMoveKey=$(".bcard-move-menu:not([hidden])")?.closest("[data-k]")?.dataset.k||"";
  document.body.dataset.view=document.documentElement.dataset.view=S.view;
  renderInner();
+ if(openMoveKey){const mw=$(`.board [data-k="${CSS.escape(openMoveKey)}"] .bcard-move-wrap`),mm=mw?.querySelector(".bcard-move-menu"),mb=mw?.querySelector(".bcard-move-btn");if(mm&&mb){mm.hidden=false;mb.setAttribute("aria-expanded","true")}}
  for(const k of openRequirements){const details=$(`[data-k="${CSS.escape(k)}"] .judge-requirements`);if(details)details.open=true}
  if(focused?.dataset.drawerTrigger&&!focused.isConnected&&document.activeElement===document.body)restoreDrawerTrigger(focused);
  keep.forEach(([k,v,f,pos])=>{$$(`[data-k="${CSS.escape(k)}"] textarea[data-note]`).forEach(t=>{t.value=v;noteState(t);if(f){t.focus();t.setSelectionRange(pos,pos)}})});
@@ -1952,7 +1958,7 @@ document.addEventListener("click",async e=>{const t=e.target;
   if(v==="star"){const j=byKey(a.closest("[data-k]").dataset.k);if(j)await setStar(j,!j.starred,a);return}
   if(v==="open-move"){const w=a.closest(".bcard-move-wrap"),m=w.querySelector(".bcard-move-menu"),opening=m.hidden;$$(".bcard-move-menu").forEach(x=>x.hidden=true);$$(".bcard-move-btn").forEach(x=>x.setAttribute("aria-expanded","false"));m.hidden=!opening;a.setAttribute("aria-expanded",String(opening));if(opening){const f=m.querySelector(".bcard-move-item");if(f)f.focus()}else a.focus();return}
   return}
- const mv=t.closest("[data-moveto]");if(mv){const k=mv.dataset.k,keyboard=e.detail===0,j=byKey(k),st=STAGES.find(x=>x.id===mv.dataset.moveto);if(j&&st&&boardMove(j,st)&&stageOf(j)!==st){setStatus(j,dropStatus(j,st)).then(()=>{const card=$(`.card[data-k="${CSS.escape(k)}"]`);if(card)card.focus();})}$$(".bcard-move-menu").forEach(x=>x.hidden=true);$$(".bcard-move-btn").forEach(x=>x.setAttribute("aria-expanded","false"));return}
+ const mv=t.closest("[data-moveto]");if(mv){const k=mv.dataset.k,keyboard=e.detail===0,j=byKey(k),st=STAGES.find(x=>x.id===mv.dataset.moveto);$$(".bcard-move-menu").forEach(x=>x.hidden=true);$$(".bcard-move-btn").forEach(x=>x.setAttribute("aria-expanded","false"));if(j&&st&&boardMove(j,st)&&stageOf(j)!==st){setStatus(j,dropStatus(j,st)).then(()=>{const card=$(`.card[data-k="${CSS.escape(k)}"]`);if(card)card.focus();})}return}
  const rm=t.closest("[data-rm]");if(rm){const f=rm.dataset.rm;if(Array.isArray(S[f]))S[f]=S[f].filter(x=>x!==rm.dataset.v);else S[f]=f==="posted"?null:false;render();return}
  const tile=t.closest("[data-tile]");if(tile){const v=tile.dataset.tile;S.view="list";S.jobView="all";S.stages=v==="all"?[]:[v];save();render();return}
  const reg=t.closest("[data-reg]");if(reg){S.regions=[reg.dataset.reg];S.view="list";save();render();return}
