@@ -101,18 +101,18 @@
       <div class="showcase-black">
         <div class="showcase-inner" id="showcaseCarousel">
           <div class="showcase-left">
-            <h2 class="showcase-heading" id="showcase-heading">
+            <h2 class="showcase-heading" id="showcase-heading" data-reveal>
               A clearer way to manage your job search.
             </h2>
 
-            <div class="showcase-copy" id="showcaseCopy" aria-live="polite">
+            <div class="showcase-copy" id="showcaseCopy" aria-live="polite" data-reveal data-reveal-delay="1">
               <h3 class="showcase-slide-title" id="showcaseSlideTitle">Overview</h3>
               <p class="showcase-slide-desc" id="showcaseSlideDesc">
                 Get a quick read on your search: application progress, promising roles, and items that need attention.
               </p>
             </div>
 
-            <div class="showcase-controls">
+            <div class="showcase-controls" data-reveal data-reveal-delay="2">
               <div class="carousel-dots" role="tablist" aria-label="Showcase slides" id="showcaseDots">
                 <button type="button" role="tab" aria-selected="true" aria-label="Slide 1: Overview" data-slide="0"></button>
                 <button type="button" role="tab" aria-selected="false" aria-label="Slide 2: Board" data-slide="1"></button>
@@ -123,7 +123,7 @@
           </div>
 
           <div class="showcase-right">
-            <div class="showcase-frame" id="showcaseFrame" tabindex="0" aria-label="Focused Job Search HQ feature screenshot">
+            <div class="showcase-frame" id="showcaseFrame" tabindex="0" aria-label="Focused Job Search HQ feature screenshot" data-reveal="scale" data-reveal-delay="1">
               <div class="slide-track" id="showcaseTrack">
                 <div class="slide-item">
                   <img src="assets/hq-showcase-overview.png" width="1340" height="720" alt="Job Search HQ Overview stage tiles and Sankey flow">
@@ -147,14 +147,14 @@
     <!-- Core Features Dual Carousel Section (Figma Slide 16:9 - 2) -->
     <section class="features" id="features" aria-labelledby="features-heading">
       <div class="features-inner">
-        <p class="features-eyebrow">Core features</p>
-        <h2 class="features-heading" id="features-heading">
+        <p class="features-eyebrow" data-reveal>Core features</p>
+        <h2 class="features-heading" id="features-heading" data-reveal data-reveal-delay="1">
           Tracking, metrics, charts. Everything for you to keep up with your Job hunt.
         </h2>
 
         <div class="features-grid" id="featuresGrid">
           <!-- Left Feature Carousel Card -->
-          <article class="feature-card" id="leftFeatureCard" aria-label="Tracking and momentum features">
+          <article class="feature-card" id="leftFeatureCard" aria-label="Tracking and momentum features" data-reveal="scale" data-reveal-delay="1">
             <div class="feature-card-media">
               <div class="slide-track" id="leftFeatureTrack">
                 <div class="slide-item">
@@ -186,7 +186,7 @@
           </article>
 
           <!-- Right Feature Carousel Card -->
-          <article class="feature-card" id="rightFeatureCard" aria-label="Pipeline workflow and Fit score features">
+          <article class="feature-card" id="rightFeatureCard" aria-label="Pipeline workflow and Fit score features" data-reveal="scale" data-reveal-delay="2">
             <div class="feature-card-media">
               <div class="slide-track" id="rightFeatureTrack">
                 <div class="slide-item">
@@ -223,11 +223,11 @@
     <!-- Final CTA (Figma Slide 16:9 - 3 top) -->
     <section class="cta-section" id="download" aria-labelledby="cta-heading">
       <div class="cta-inner">
-        <h2 class="cta-heading" id="cta-heading">
+        <h2 class="cta-heading" id="cta-heading" data-reveal>
           The <span class="accent">NEW</span> way to land the job you’ve been looking for.
         </h2>
 
-        <div class="cta-buttons">
+        <div class="cta-buttons" data-reveal data-reveal-delay="1">
           <button type="button" class="cta-uiverse-btn" id="openDownloadBtn">
             <span>Download</span>
           </button>
@@ -242,11 +242,11 @@
   <!-- Rich Editorial Black Footer + Massive CAREER HQ wordmark -->
   <footer class="site-footer" role="contentinfo">
     <div class="footer-grid">
-      <div class="footer-brand-col">
+      <div class="footer-brand-col" data-reveal>
         <a class="footer-brand-name" href="#top">Career HQ</a>
       </div>
 
-      <div class="footer-col">
+      <div class="footer-col" data-reveal data-reveal-delay="1">
         <h3>Product</h3>
         <ul>
           <li><a href="#overview">Overview</a></li>
@@ -256,7 +256,7 @@
         </ul>
       </div>
 
-      <div class="footer-col">
+      <div class="footer-col" data-reveal data-reveal-delay="2">
         <h3>Capabilities</h3>
         <ul>
           <li><a href="#features" data-jump-card="left" data-jump-slide="0">Progress at a glance</a></li>
@@ -268,7 +268,7 @@
         </ul>
       </div>
 
-      <div class="footer-col">
+      <div class="footer-col" data-reveal data-reveal-delay="3">
         <h3>Documentation</h3>
         <ul>
           <li><a href="https://github.com/CarlitosRed/job-search-hq/blob/main/SETUP.md" target="_blank" rel="noopener noreferrer">Setup Guide (SETUP.md)</a></li>
@@ -279,7 +279,7 @@
         </ul>
       </div>
 
-      <div class="footer-col">
+      <div class="footer-col" data-reveal data-reveal-delay="4">
         <h3>Open Source</h3>
         <ul>
           <li><a href="https://github.com/CarlitosRed/job-search-hq" target="_blank" rel="noopener noreferrer">GitHub Repository</a></li>
@@ -291,13 +291,13 @@
       </div>
     </div>
 
-    <div class="footer-bottom-bar">
+    <div class="footer-bottom-bar" data-reveal>
       <p>© 2026 Job Search HQ · Open-source under the MIT License.</p>
       <a href="#top">Back to top ↑</a>
     </div>
 
     <div class="footer-wordmark-wrap" aria-hidden="true">
-      <p class="footer-wordmark">CAREER HQ</p>
+      <p class="footer-wordmark" data-reveal="wordmark">CAREER HQ</p>
     </div>
   </footer>
 

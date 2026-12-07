@@ -11,6 +11,36 @@
   }
 
   /* ========================================================================
+     Scroll-Driven Reveal Fallback (when CSS animation-timeline: view() absent)
+     ======================================================================== */
+  var supportsViewTimeline = typeof CSS !== "undefined" && CSS.supports && CSS.supports("animation-timeline", "view()");
+  var revealNodes = document.querySelectorAll("[data-reveal]");
+
+  if (!prefersReducedMotion && !supportsViewTimeline && revealNodes.length) {
+    document.documentElement.classList.add("has-reveal");
+    if ("IntersectionObserver" in window) {
+      var revealObserver = new IntersectionObserver(
+        function (entries) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              entry.target.classList.add("is-visible");
+              revealObserver.unobserve(entry.target);
+            }
+          });
+        },
+        { threshold: 0.12, rootMargin: "0px 0px -40px 0px" }
+      );
+      revealNodes.forEach(function (node) {
+        revealObserver.observe(node);
+      });
+    } else {
+      revealNodes.forEach(function (node) {
+        node.classList.add("is-visible");
+      });
+    }
+  }
+
+  /* ========================================================================
      Liquid-glass Navbar scroll state
      ======================================================================== */
   var navbar = document.querySelector(".navbar");
