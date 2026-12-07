@@ -40,6 +40,30 @@ def owner_sid():
     return next(csv.reader([line.strip()]))[1]
 
 
+def full_sid(sid):
+    """Turn an SDDL alias such as LA (built-in Administrator on CI) into its full SID."""
+    import ctypes
+    from ctypes import wintypes
+    security = ctypes.WinDLL('advapi32', use_last_error=True)
+    to_sid, to_string = security.ConvertStringSidToSidW, security.ConvertSidToStringSidW
+    to_sid.argtypes = (wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p))
+    to_string.argtypes = (ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))
+    free = ctypes.WinDLL('kernel32').LocalFree
+    free.argtypes, free.restype = (ctypes.c_void_p,), ctypes.c_void_p
+    binary, text = ctypes.c_void_p(), ctypes.c_void_p()
+    if not to_sid(sid, ctypes.byref(binary)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not to_string(binary, ctypes.byref(text)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            return ctypes.wstring_at(text.value)
+        finally:
+            free(text)
+    finally:
+        free(binary)
+
+
 def acl(path):
     """Return (protected, set of (sid, rights, flags)) from the path's DACL as SDDL."""
     with TemporaryDirectory() as scratch:
@@ -47,13 +71,14 @@ def acl(path):
         icacls(path, '/save', str(saved))
         sddl = saved.read_text(encoding='utf-16-le').splitlines()[1]
     dacl = re.match(r'D:([A-Z]*)((?:\([^)]*\))*)', sddl)
-    aces = {tuple(ace.split(';')[i] for i in (5, 2, 1)) + (ace.split(';')[0],)
+    aces = {(full_sid(ace.split(';')[5]),) + tuple(ace.split(';')[i] for i in (2, 1))
+            + (ace.split(';')[0],)
             for ace in re.findall(r'\(([^)]*)\)', dacl.group(2))}
     return 'P' in dacl.group(1), aces
 
 
 # CHQ-3: only these three may open the credential folder, never the repo's other accounts.
-SYSTEM, ADMINISTRATORS = 'SY', 'BA'
+SYSTEM, ADMINISTRATORS = 'S-1-5-18', 'S-1-5-32-544'
 
 
 class FolderPermissions(unittest.TestCase):
