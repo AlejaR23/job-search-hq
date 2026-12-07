@@ -765,10 +765,7 @@ def handler(app):
                     if len(password) > 512:
                         return self.send(413)
                     client = client_key(self.client_address[0], self.headers.get_all('X-Forwarded-For', []))
-                    if client == '127.0.0.1':
-                        token, status = app.login(password)
-                    else:
-                        token, status = app.login(password, client)
+                    token, status = app.login(password, client)
                     if not token:
                         return self.send(status, 'Sign in failed. After five failures, wait 15 minutes. Return to sign in to retry.', 'text/plain; charset=utf-8')
                     return self.send(303, headers={'Location': '/', 'Set-Cookie': f'hq_session={token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=43200'})

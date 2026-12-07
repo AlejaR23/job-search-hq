@@ -79,7 +79,7 @@ class RequestLimits(unittest.TestCase):
         self.login_calls = []
         app = SimpleNamespace(host='', origin='')
 
-        def login(password):
+        def login(password, client='127.0.0.1'):
             self.login_calls.append(password)
             return None, 401
 
