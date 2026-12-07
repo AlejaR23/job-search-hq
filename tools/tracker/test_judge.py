@@ -417,6 +417,8 @@ class ScoreIntegration(Base):
 
     def test_place_out_forces_skip_at_high_score(self):
         job_id = self.ids['Example Co']
+        # This fixture supplies a resolved location verdict.
+        self.profile['work_rules'] = {}
         self.postings[job_id].update(place_status='out', place_sentence='Write weekly reports.')
         result = self.run_judge(ai=FakeAI({'Example Co posting': answer(score=4.8, complete=False)}),
                                 jobs=[job_id])['results'][0]
@@ -461,7 +463,7 @@ class ScoreIntegration(Base):
         self.assertEqual((report['refreshed'], len(ai.calls)), (1, 1))
         row = self.current('Example Co')
         self.assertEqual((row['prompt_version'], row['schema_version'], row['rule_version']),
-                         ('judge-prompt-2', 'judge-schema-2', 'score-rules-2'))
+                         (judge.PROMPT_VERSION, 'judge-schema-2', 'score-rules-2'))
         self.assertEqual(row['score'], 4.2)
         self.assertEqual(db.execute('SELECT current FROM judgements ORDER BY id').fetchall()[0][0], 0)
 
@@ -772,6 +774,7 @@ class PendingOrder(Base):
     def test_order_uses_failure_judgement_stage_place_star_recency_and_id(self):
         profile = fixtures.ops_profile()
         profile['work_rules'].update(authorized_countries=['Sampleland'], remote_regions=['Example Region'])
+        profile['review']['prioritize_eligible_locations'] = True
         rows = [
             (101, 'Review', 'Exampleland', 1, '2026-03-10'),
             (102, 'Apply', 'Remote', 1, '2026-03-10'),

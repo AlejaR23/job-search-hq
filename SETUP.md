@@ -280,6 +280,24 @@ python -I tools/hq-dashboard/cv_onepage.py work/CV_example.md work/CV_example-1p
 
 Supply your reviewed source file first; the demo does not create it. Inspect the exported layout before use.
 
+### Ranking preferences for an existing profile
+
+To keep the earlier lead ranking, set `recommendations.want_weight` to `0.1` and
+`goals.seniority.stretch_gap_years` to `2` in your local `profile.json`.
+Merge these fields into the existing sections.
+
+- Set `recommendations.dream_priority_at_zero_weight` to `true` to retain Dream promotion,
+  ordering and selection when the numeric Want weight is zero. With the setting omitted,
+  these preferences apply when the weight is positive.
+- Set `work_rules.legacy_english_soft_flag` to `true` to deduct 0.25 points from Ability
+  for required English-only clauses that ask for C1, C2, native, near-native, fluent
+  or excellent written or verbal ability. Those clauses are treated as soft requirements.
+  With the setting omitted, the same proficiency rules apply to all languages.
+- Set `review.prioritize_eligible_locations` to `true` to order judge candidates
+  within each stage by eligible local, eligible remote, unconfirmed and out of scope
+  before considering stars. With the setting omitted, stars take precedence over
+  recency within each stage.
+
 ### Optional OpenAI search agent
 
 With the review queue and the careers page engine enabled, add `"agent_search": {"enabled": true}` inside `search_engines` in your local `settings.json`. The agent is off by default. Open **Settings** in the PC dashboard and choose **API key** or **ChatGPT plan**. Save your own OpenAI API key or sign in with ChatGPT, then save the payment method. Sign in with ChatGPT works only from the browser on the PC that runs Job Search HQ. The plan option uses OpenAI's preview, and available models can vary by plan.

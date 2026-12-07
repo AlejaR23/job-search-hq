@@ -141,6 +141,14 @@ def merge_engines(defaults, overrides):
     return merged
 
 
+_settings = _component('hq_settings')
+
+
+def ordered_lanes(lanes):
+    return [lane for _, lane in sorted(enumerate(lanes),
+                                     key=lambda pair: pair[1].get('priority', pair[0]))]
+
+
 class UserPrefs:
     def __init__(self, profile, settings, connected_accounts):
         self.search = deepcopy(profile.get('search', {}))
@@ -178,9 +186,11 @@ class UserPrefs:
             code for name in rules.get('authorized_countries', []) if (code := self.country_code(name))))
         for index, lane in enumerate(self.goals.get('lanes', [])):
             lane.setdefault('priority', index)
-        self.goals.setdefault('seniority', {}).setdefault('stretch_gap_years', 2)
+        if 'lanes' in self.goals:
+            self.goals['lanes'] = ordered_lanes(self.goals['lanes'])
+        self.goals.setdefault('seniority', {}).setdefault('stretch_gap_years', _settings.DEFAULT_STRETCH_GAP_YEARS)
         self.review.setdefault('rules', [])
-        self.recommendations.setdefault('want_weight', 0)
+        self.recommendations.setdefault('want_weight', _settings.DEFAULT_WANT_WEIGHT)
 
         self.ai_accounts_resolved = connected_accounts is not None
         self.ai['provider'] = ai_provider(self.ai.get('provider'), connected_accounts)
@@ -317,10 +327,9 @@ def ai_provider(explicit, connected_accounts=()):
 def resolve(profile=None, settings=None, *, root=None, connected_accounts=None):
     """Accept already loaded inputs, or read the profile and settings of a data root."""
     if root is not None:
-        config = _component('hq_settings')
         if profile is None:
             path = Path(root) / 'profile.json'
             profile = _component('search_profile').load(path) if path.is_file() else {}
         if settings is None:
-            settings = config.load(root, defaults_root=config.app_root(), merge_search_engines=True)
+            settings = _settings.load(root, defaults_root=_settings.app_root(), merge_search_engines=True)
     return UserPrefs(profile or {}, settings or {}, connected_accounts)

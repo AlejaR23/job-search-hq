@@ -4,6 +4,14 @@
 from copy import deepcopy
 
 
+def legacy_ranking_profile():
+    return dict(
+        recommendations=dict(want_weight=0.1, dream_priority_at_zero_weight=True),
+        goals=dict(seniority=dict(stretch_gap_years=2)),
+        work_rules=dict(legacy_english_soft_flag=True, languages=[dict(code='en', level='B2')]),
+    )
+
+
 def fictional_analysis():
     return dict(work='2', growth='2', direction_reason='Fictional operational duties.',
                 english_clause='', english_force='none', title_seniority=False,

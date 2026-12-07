@@ -711,7 +711,8 @@ class JudgePhase(Base):
             self.assertEqual(self.dr.configuration(self.root)['judge_ai'], value)
         # No provider set and no account connected: setup asks; nothing is picked silently.
         self.settings()
-        self.assertIsNone(self.dr.configuration(self.root)['judge_ai'])
+        with mock.patch('shutil.which', return_value=None):
+            self.assertIsNone(self.dr.configuration(self.root)['judge_ai'])
         self.settings(judge_ai='gemini')
         with self.assertRaisesRegex(ValueError, 'judge AI'):
             self.dr.configuration(self.root)

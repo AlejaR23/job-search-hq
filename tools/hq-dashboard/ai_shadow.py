@@ -482,7 +482,7 @@ def check_candidate(profile, job, evidence, roles, choices, day, usage, run_id, 
         return NOT_CHECKED
     try:
         answer = complete(prompt, judge.REVIEW_SCHEMA)
-        return judge.assess_review(answer, evidence, posting, roles, day)
+        return judge.assess_review(answer, evidence, posting, roles, day, profile=profile)
     except Exception:
         judge._spend(usage, profile['id'], stamp, 'review-fit:' + run_id, request_id, failure=True)
         return NOT_CHECKED

@@ -160,6 +160,8 @@ def load(path):
             problems.append('work_rules.' + key + ' must be true or false.')
     if 'show_unconfirmed_places' in rules and not isinstance(rules['show_unconfirmed_places'], bool):
         problems.append('work_rules.show_unconfirmed_places must be true or false.')
+    if 'legacy_english_soft_flag' in rules and type(rules['legacy_english_soft_flag']) is not bool:
+        problems.append('work_rules.legacy_english_soft_flag must be true or false.')
     search = obj(profile.get('search'), 'search')
     for key in ('max_posting_age_days', 'landing_max_age_days', 'feedback_window_days'):
         if key in search:
@@ -236,11 +238,15 @@ def load(path):
     words(review.get('open_questions'), 'review.open_questions')
     if 'rules' in review:
         words(review['rules'], 'review.rules')
+    if 'prioritize_eligible_locations' in review and type(review['prioritize_eligible_locations']) is not bool:
+        problems.append('review.prioritize_eligible_locations must be true or false.')
     recommendations = obj(profile.get('recommendations', {}), 'recommendations')
     if 'want_weight' in recommendations:
         weight = recommendations['want_weight']
-        if type(weight) not in (int, float) or not 0 <= weight < float('inf'):
-            problems.append('recommendations.want_weight must be a finite nonnegative number.')
+        if type(weight) not in (int, float) or not 0 <= weight <= 1:
+            problems.append('recommendations.want_weight must be a number from 0 to 1.')
+    if 'dream_priority_at_zero_weight' in recommendations and type(recommendations['dream_priority_at_zero_weight']) is not bool:
+        problems.append('recommendations.dream_priority_at_zero_weight must be true or false.')
     if problems:
         raise ProfileError(problems)
     return profile

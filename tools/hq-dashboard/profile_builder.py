@@ -123,7 +123,8 @@ def profile():
     blocks = [f"[{i}] ({e['level']}) {e['text']} | Limits: {e['limits']} | Publication: {e['publicationConditions']}"
               for i, e in sorted(entries.items())]
     bank = evidence["rules"] + "\nEVIDENCE BANK (eligible entries only)\n" + "\n\n".join(blocks)
-    return {"rubric_version": RUBRIC_VERSION, "entries": entries, "scoring_prompt": policy.SCORING_PROMPT,
+    return {"rubric_version": RUBRIC_VERSION, "entries": entries,
+            "scoring_prompt": policy.scoring_prompt(policy.profile_at(ROOT)),
             "analysis_schema": policy.extraction_schema(), "bank": bank, "updated": date.today().isoformat(), "source": "evidence/ (eligible entries) + AGENTS.md rules + jobs/scoring-rubric.md"}
 
 

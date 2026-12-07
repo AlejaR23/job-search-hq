@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import lead_policy as policy
-from lead_policy_fixtures import fictional_result, cleared_context
+from lead_policy_fixtures import fictional_result, cleared_context, legacy_ranking_profile
 
 NOW = datetime(2026, 11, 7, 12, tzinfo=timezone.utc)
 WANT = {'want':'Dream','actor':'Fictional Alex','at':NOW.isoformat()}
@@ -58,7 +58,8 @@ console.log(JSON.stringify(p.cases.map(c=>{try{
         self.assertEqual(json.loads(done.stdout), [c['error'] for c in cases])
 
     def rank(self, out, context=None, want=None):
-        return policy.rank_result(out, 'https://example.com/fictional', 'Fictional employer', NOW, context, want)
+        return policy.rank_result(out, 'https://example.com/fictional', 'Fictional employer', NOW, context, want,
+                                  profile=legacy_ranking_profile())
 
     def test_cleared_dream_safe_and_commercial_analogues(self):
         # Fictional analogues preserve accepted Example Cloud/Example Ratings/Example Lab outcomes.
@@ -115,7 +116,7 @@ console.log(JSON.stringify(p.cases.map(c=>{try{
         first=self.rank(out)
         context={'verify_state':first['verify_state']}
         later=policy.rank_result(out,'https://example.com/fictional','Fictional employer',
-                                datetime(2026,11,9,12,tzinfo=timezone.utc),context)
+                                datetime(2026,11,9,12,tzinfo=timezone.utc),context,profile=legacy_ranking_profile())
         self.assertEqual(first['verify_state'],later['verify_state'])
 
     def test_browser_exact_values_and_lanes_match_python(self):
@@ -153,14 +154,21 @@ console.log(JSON.stringify(p.cases.map(c=>{try{
                         dict(hard_blockers=[dict(kind='geography',clause='Fictional country only',conflict='Fictional exclusion',confirmed=True)])]:
             out=fictional_result();out['analysis'].update(changes)
             cases.append(dict(out=out,context=cleared_context(),want={}))
+        out = fictional_result()
+        out['analysis'].pop('english_clause')
+        out['analysis'].pop('english_force')
+        out['analysis']['language_clauses'] = [
+            dict(clause='C2 English required', force='required', options=[dict(code='en', level='C2')])]
+        cases.append(dict(out=out,context=cleared_context(),want={}))
         source=(HERE/'hosted/lead-policy.js').read_text(encoding='utf-8')
         # Match the page builder's browser configuration.
         import hq_settings
         script='const HQ_SETTINGS='+json.dumps(hq_settings.browser())+';\n'+source+'''
 const fs=require('fs'),p=JSON.parse(fs.readFileSync(0,'utf8'));
-console.log(JSON.stringify(p.cases.map(c=>LeadPolicy.rank(c.out,'https://example.com/fictional','Fictional employer',p.now,c.context,c.want,p.schema))));
+console.log(JSON.stringify(p.cases.map(c=>LeadPolicy.rank(c.out,'https://example.com/fictional','Fictional employer',p.now,c.context,c.want,p.schema,p.profile))));
 '''
-        done=subprocess.run([node,'-e',script],input=json.dumps(dict(cases=cases,now=NOW.isoformat(),schema=policy.extraction_schema())),
+        done=subprocess.run([node,'-e',script],input=json.dumps(dict(cases=cases,now=NOW.isoformat(),
+                            schema=policy.extraction_schema(), profile=legacy_ranking_profile())),
                             text=True,capture_output=True,check=True)
         actual=json.loads(done.stdout)
         for case,js in zip(cases,actual):

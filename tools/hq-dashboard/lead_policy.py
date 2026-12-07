@@ -38,24 +38,45 @@ Each match importance is exactly "must" for core, required or requested requirem
 and "nice" for preferred requirements. Put free-text nuance in rationale.
 Rate each match strong (direct stated/verified support), partial (adjacent support,
 name unsupported scope), or gap. No usable evidence means gap. No invented skills.
-Return analysis inputs, not a computed score or lane. Extract the exact English clause
-and whether it is required, requested, preferred, negated or unknown.
+Return analysis inputs, not a computed score or lane. Extract each exact language clause
+with its force and language options. Put alternatives in one clause and independent
+requirements in separate clauses. Use language codes and CEFR levels A1 through C2,
+native, or null when the minimum is unclear. Use C1 for fluent and C2 for near-native.
+Keep language clauses out of task coverage and hard_blockers. Code checks proficiency.
 Years: preserve each distinct original clause, lower endpoint of required range;
 omit preferred-only years. Use only documented relevant years with a source;
 missing tenure stays Unknown. Never infer an applicant history or borrow general
 support years for a specialist tool. Private tenure defaults are joined locally.
 Extract equivalent-experience alternatives and legal minima faithfully. A legal
 conflict needs independent confirmation and exact documented tenure; never infer it.
-Only confirmed geography/authorization, non-substitutable credential, genuine non-English
-language conflict, closed posting or established fraud can be hard blockers; quote conflict.
+Only confirmed geography/authorization, non-substitutable credential, closed posting
+or established fraud can be extracted as hard blockers; quote the conflict.
 403/timeouts/redirects or unknown eligibility require verification, never a hard blocker.
-D=.70 work+.30 growth, each 0-5 from actual duties (AI/agent work 5, implementation 4,
-analytics 3, repetitive operations 2); explain half points. Unknown is null.
+Assess direction from actual duties against the user's goals. Lanes are ordered from
+highest to lowest priority. For work, give the strongest applicable lane a baseline
+of 5 for the first lane, 4 for the second, 3 for the third, 2 for the fourth, and 1
+thereafter. For growth, consider progression in those lanes and stretch interests.
+Use a 0-5 scale, explain half points, and use null for both if no goal applies.
+Goals and review rules are user preferences, never evidence of qualifications.
 Extract verified deadline and source-check facts; unknown dates stay null.
 Private Want joins locally. Never infer or return Want, owner holds or packet clearance.
-No pay or contract questions. Copy advertised pay faithfully; Unknown is no penalty.
+Copy advertised pay faithfully; Unknown is no penalty.
 No applications, outreach, unsolicited CVs or letters. Never hide teachable-gap leads.
 """
+
+
+def scoring_prompt(profile=None):
+    prefs = ranker.hq_settings.preference_module().resolve(profile) if profile else None
+    return SCORING_PROMPT + '\nUSER GOALS AND REVIEW RULES JSON:\n' + json.dumps(
+        {'goals': prefs.goals if prefs else {}, 'review_rules': prefs.review['rules'] if prefs else []},
+        ensure_ascii=False)
+
+
+def profile_at(root):
+    path = root / 'profile.json'
+    if path.is_file():
+        return ranker.hq_settings.preference_module()._component('search_profile').load(path)
+    return {}
 
 
 EXACT_PATTERN = r'^[-+]?(?:[0-9]+(?:\.[0-9]+)?|[0-9]+/0*[1-9][0-9]*)$'
@@ -65,7 +86,7 @@ def obj(properties):
     return {'type': 'object', 'properties': properties, 'required': list(properties), 'additionalProperties': False}
 
 
-def extraction_schema():
+def extraction_schema(*, legacy=False):
     text = {'type': 'string'}
     boolean = {'type': 'boolean'}
     # Exact numbers as text ("3", "2.5", "7/2"; a decimal or an integer fraction, never both); words such as "About 3" cannot reach the ranker.
@@ -74,11 +95,17 @@ def extraction_schema():
                       relevant_years=exact, relevant_years_source=text,
                       equivalent_experience_accepted=boolean, legal_minimum=boolean,
                       legal_conflict_confirmed=boolean))
+    force = {'type': 'string', 'enum': ['required', 'requested', 'preferred', 'negated', 'none', 'unknown']}
+    kinds = ['geography', 'credential', 'closed', 'fraud']
+    language = {'type': 'array', 'items': obj(dict(clause=text, force=force,
+        options={'type': 'array', 'items': obj(dict(code=text, level={'type': ['string', 'null']}))}))}
+    if legacy:
+        kinds.append('other_language')
     return obj(dict(work=exact, growth=exact, direction_reason=text,
-                    english_clause=text, english_force={'type': 'string', 'enum': ['required','requested','preferred','negated','none','unknown']},
+                    **(dict(english_clause=text, english_force=force) if legacy else dict(language_clauses=language)),
                     title_seniority=boolean, years_clauses={'type':'array','items':clause},
                     hard_blockers={'type':'array','items':obj(dict(
-                        kind={'type':'string','enum':['geography','credential','other_language','closed','fraud']},
+                        kind={'type':'string','enum':kinds},
                         clause=text, conflict=text, confirmed=boolean))}, source_open=boolean,
                     source_checked_at={'type':['string','null']}, eligibility_clear=boolean,
                     requirements_complete=boolean, deadline={'type':['string','null']},
@@ -133,23 +160,45 @@ def normalize_importance(value):
     raise ValueError('Each requirement needs its original clause and scope rationale: invalid importance')
 
 
-def rank_result(out, key, employer, now=None, context=None, want=None, return_lead=False, review_only=False):
+def rank_result(out, key, employer, now=None, context=None, want=None, return_lead=False,
+                review_only=False, *, profile=None, posting_text=None):
     if out.get('rubric_version') != RUBRIC_VERSION:
         raise ValueError('Rubric version mismatch: expected v3.2; nothing scored or written')
     now = now or datetime.now(timezone.utc)
     data = out.get('analysis')
-    validate_shape(data, extraction_schema())
+    legacy = isinstance(data, dict) and 'english_clause' in data
+    validate_shape(data, extraction_schema(legacy=legacy))
     data = dict(data)
+    prefs = ranker.hq_settings.preference_module().resolve(profile) if profile else None
+    soft_english = bool(prefs and prefs.work_rules.get('legacy_english_soft_flag'))
+    language_clauses = data.pop('language_clauses', ())
+    if posting_text is not None:
+        normalized_text = ' '.join(posting_text.split()).lower()
+        language_clauses = [clause for clause in language_clauses
+                            if ' '.join(clause['clause'].split()).lower() in normalized_text]
+    if soft_english:
+        hard_language_clauses = []
+        for clause in language_clauses:
+            if (clause['force'] == 'required' and
+                    {option['code'].strip().lower() for option in clause['options']} == {'en'} and
+                    ranker.LEGACY_ENGLISH_TRIGGER.search(clause['clause'])):
+                data.update(english_clause=clause['clause'], english_force=clause['force'])
+            else:
+                hard_language_clauses.append(clause)
+        language_clauses = hard_language_clauses
+    language_blockers = ranker.language_conflicts(language_clauses,
+                                                 prefs.work_rules['languages'] if prefs else ())
     data.pop('direction_reason')
     data['years_clauses'] = tuple(ranker.YearsClause(**{k:v for k,v in c.items() if k != 'clause'}) for c in data['years_clauses'])
     blockers = []
     for b in data['hard_blockers']:
         if not b['confirmed'] or not b['clause'].strip() or not b['conflict'].strip():
             raise ValueError('Hard blocker requires an exact clause and confirmed conflict')
-        if b['kind'] == 'other_language' and re.search(r'\bEnglish\b|\bC[12]\b', b['clause'], re.I):
+        if soft_english and b['kind'] == 'other_language' and re.search(r'\bEnglish\b|\bC[12]\b', b['clause'], re.I):
             raise ValueError('English is a soft flag only, never a hard blocker')
-        blockers.append(b['clause'] + '; ' + b['conflict'])
-    data['hard_blockers'] = tuple(blockers)
+        if b['kind'] != 'other_language':
+            blockers.append(b['clause'] + '; ' + b['conflict'])
+    data['hard_blockers'] = tuple(blockers) + language_blockers
     for name in ('source_checked_at', 'deadline'):
         data[name] = instant(data[name])
     groups = []
@@ -170,7 +219,7 @@ def rank_result(out, key, employer, now=None, context=None, want=None, return_le
     context = dict(context or {})
     permitted = {'owner_hold','owner_check_complete','packet_assessed','base_cv_version',
                  'cv_keyword_passed','preparation_clear','preparation_holds','adjudication_pending',
-                 'plausible_half_coverage','english_adjudication_pending','applied','applied_at',
+                 'plausible_half_coverage','language_adjudication_pending','english_adjudication_pending','applied','applied_at',
                  'work_model','verify_state'}
     if set(context) - permitted:
         raise ValueError('Unexpected private policy context')
@@ -184,10 +233,17 @@ def rank_result(out, key, employer, now=None, context=None, want=None, return_le
     if set(private) - {'want','actor','at'}:
         raise ValueError('Invalid private Want record')
     lead = ranker.Lead(key=key, employer=employer, groups=tuple(groups), **data, **context,
+                       legacy_english_soft_flag=soft_english,
+                       **(dict(want_weight=ranker.exact(str(prefs.recommendations['want_weight'])),
+                               dream_priority_at_zero_weight=prefs.recommendations.get('dream_priority_at_zero_weight', False),
+                               stretch_gap_years=prefs.goals['seniority']['stretch_gap_years']) if prefs else {}),
                        want=private.get('want',''), want_actor=private.get('actor',''), want_at=instant(private.get('at')))
     if review_only:
         # Posting reviews keep their extraction and evidence checks. The tracker judge supplies Fit.
-        return dict(rubric_version=RUBRIC_VERSION, want=ranker.want_label(lead))
+        result = dict(rubric_version=RUBRIC_VERSION, want=ranker.want_label(lead))
+        if language_blockers:
+            result['language_conflicts'] = list(language_blockers)
+        return result
     item = ranker.assess(lead, now)
     value = lambda v: None if v is None else str(v)
     state = item.verify_state

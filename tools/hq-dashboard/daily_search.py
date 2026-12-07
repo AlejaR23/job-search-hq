@@ -43,11 +43,11 @@ def distinct(phrases):
 
 
 def lane_matches(profile, title, description):
-    """Return each lane's whole-phrase title and duty matches, in profile order."""
+    """Return each lane's whole-phrase title and duty matches, in priority order."""
     return [(lane['id'],
              distinct(phrase for phrase in lane['titles'] if boards.phrase_matches(phrase, title)),
              distinct(phrase for phrase in lane['duties'] if boards.phrase_matches(phrase, title + ' ' + description)))
-            for lane in profile['goals']['lanes']]
+            for lane in preferences.ordered_lanes(profile['goals']['lanes'])]
 
 
 def exclusion_reason(profile, job):
