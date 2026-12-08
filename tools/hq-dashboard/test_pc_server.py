@@ -79,7 +79,7 @@ class RequestLimits(unittest.TestCase):
         self.login_calls = []
         app = SimpleNamespace(host='', origin='')
 
-        def login(password):
+        def login(password, client='127.0.0.1'):
             self.login_calls.append(password)
             return None, 401
 
@@ -835,6 +835,49 @@ class Integration(unittest.TestCase):
         self.assertEqual(self.app.login(self.password)[1], 429)
         hq.unlock(self.state)
         self.assertEqual(self.app.login(self.password)[1], 200)
+
+    def forwarded_login(self, password, forwarded):
+        # The server only listens on loopback; Funnel sets X-Forwarded-For to the client address.
+        c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        c.request('POST', '/api/login', urlencode({'password': password}), {
+            'Host': self.app.host, 'Origin': self.app.origin, 'X-Forwarded-For': forwarded,
+            'Content-Type': 'application/x-www-form-urlencoded'})
+        r = c.getresponse()
+        r.read()
+        c.close()
+        return r.status
+
+    def test_chq1_lockout_is_per_address_and_owner_can_still_sign_in(self):
+        # CHQ-1: five failures lock only that address; the owner signs in from another one.
+        stranger, owner = '203.0.113.7', '203.0.113.8'
+        err = __import__('io').StringIO()
+        with mock.patch.object(sys, 'stderr', err):
+            for _ in range(5):
+                self.assertEqual(self.forwarded_login('wrong-guess', stranger), 401)
+        self.assertEqual(self.forwarded_login(self.password, stranger), 429)
+        self.assertEqual(self.forwarded_login(self.password, owner), 303)
+        # A direct local sign-in (no proxy header) is not locked either.
+        self.assertEqual(self.request('POST', '/api/login', self.password)[0], 303)
+        # The lock is logged with address, never the password.
+        self.assertIn(stranger, err.getvalue())
+        self.assertNotIn('wrong-guess', err.getvalue())
+        # The lock survives a restart, still only for that address.
+        app2 = hq.App(self.state, self.book, self.app.origin)
+        self.assertEqual(app2.login(self.password, stranger)[1], 429)
+        self.assertEqual(app2.login(self.password, owner)[1], 200)
+        hq.unlock(self.state)
+        self.assertEqual(app2.login(self.password, stranger)[1], 200)
+
+    def test_chq1_client_cannot_pick_its_own_address(self):
+        # A client-written X-Forwarded-For entry is ignored; only the last (proxy-added) hop counts.
+        for n in range(5):
+            self.assertEqual(self.forwarded_login('wrong', f'198.51.100.{n}, 203.0.113.7'), 401)
+        self.assertEqual(self.forwarded_login(self.password, '198.51.100.99, 203.0.113.7'), 429)
+        # IPv6 clients are grouped by /64, so rotating the interface part does not reset the count.
+        for n in range(5):
+            self.assertEqual(self.forwarded_login('wrong', f'2001:db8:1:2::{n + 1}'), 401)
+        self.assertEqual(self.forwarded_login(self.password, '2001:db8:1:2::99'), 429)
+        self.assertEqual(self.forwarded_login(self.password, '2001:db8:1:3::1'), 303)
 
     def test_health_requires_completion_marker(self):
         self.assertEqual(self.app.health()['scan']['state'],'unknown')
