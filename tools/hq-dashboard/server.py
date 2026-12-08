@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import importlib.util
 import io
+import ipaddress
 import json
 import os
 import re
@@ -54,6 +55,22 @@ def password_hash(password, salt):
     return hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=16384, r=8, p=1).hex()
 
 
+def client_key(peer, forwarded_values):
+    address = ipaddress.ip_address(peer)
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+        address = address.ipv4_mapped
+    if address.is_loopback and len(forwarded_values) == 1:
+        try:
+            address = ipaddress.ip_address(forwarded_values[0].rsplit(',', 1)[-1].strip())
+        except ValueError:
+            return 'unparsed-forwarded'
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped:
+            return str(address.ipv4_mapped)
+        return str(ipaddress.IPv6Network((int(address), 64), strict=False))
+    return str(address)
+
+
 def set_password(state):
     password = getpass.getpass('Choose an HQ password (at least 16 characters): ')
     if len(password) < 16 or len(password) > 512:
@@ -77,6 +94,8 @@ def unlock(state):
         raise SystemExit('No lockout record found. Nothing to clear.')
     with closing(sqlite3.connect(db_path)) as db, db:
         db.execute('UPDATE throttle SET failures=0,until=0 WHERE id=1')
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='address_throttle'").fetchone():
+            db.execute('DELETE FROM address_throttle')
     print('Sign-in lockout cleared. No restart needed.')
 
 
@@ -236,6 +255,8 @@ class App:
         with closing(sqlite3.connect(self.db_path)) as db, db:
             db.execute('CREATE TABLE IF NOT EXISTS throttle (id INTEGER PRIMARY KEY, failures INTEGER, until REAL)')
             db.execute('INSERT OR IGNORE INTO throttle VALUES (1,0,0)')
+            db.execute('CREATE TABLE IF NOT EXISTS address_throttle '
+                       '(address TEXT PRIMARY KEY, failures INTEGER, first_failure REAL, until REAL)')
         self.tracker.Conflict.hq_conflict = True
         self.queue = load_queue()(self.state, self.write)
         self.scan_log_dir = ROOT / 'work' / 'logs'
@@ -276,21 +297,30 @@ class App:
         return {'server': 'running', 'workbookAvailable': bool(self.tracker.version()),
                 'aiWorker': 'configured; live call not yet verified', 'pendingWrites': sum(w['status'] in ('waiting', 'applying') for w in self.queue.recent()), 'scan': scan}
 
-    def login(self, password):
-        # Funnel hides the client IP. A durable account-wide throttle avoids trusting spoofable headers.
+    # Use the TCP peer by default. Trust only the last entry of a single
+    # X-Forwarded-For header from a loopback peer, where Funnel sets the client IP.
+    def login(self, password, client='127.0.0.1'):
         with self.auth_lock, closing(sqlite3.connect(self.db_path)) as db, db:
-            failures, until = db.execute('SELECT failures,until FROM throttle WHERE id=1').fetchone()
             now = time.time()
+            db.execute('DELETE FROM address_throttle WHERE until<=? AND first_failure<?', (now, now - 900))
+            row = db.execute('SELECT failures,first_failure,until FROM address_throttle WHERE address=?',
+                             (client,)).fetchone()
+            failures, first_failure, until = row if row else (0, now, 0)
             if until > now:
                 return None, 429
             if until:
-                failures = 0
+                failures, first_failure = 0, now
             valid = hmac.compare_digest(password_hash(password, self.credentials['salt']), self.credentials['hash'])
             if not valid:
                 failures += 1
-                db.execute('UPDATE throttle SET failures=?,until=? WHERE id=1', (failures, now + 900 if failures >= 5 else 0))
+                until = now + 900 if failures >= 5 else 0
+                db.execute('INSERT OR REPLACE INTO address_throttle VALUES (?,?,?,?)',
+                           (client, failures, first_failure, until))
+                if until:
+                    at = datetime.fromtimestamp(now, timezone.utc).isoformat()
+                    print(f'Sign-in locked for 15 minutes: address={client} at={at}', file=sys.stderr)
                 return None, 401
-            db.execute('UPDATE throttle SET failures=0,until=0 WHERE id=1')
+            db.execute('DELETE FROM address_throttle WHERE address=?', (client,))
             self.sessions = {k: expiry for k, expiry in self.sessions.items() if expiry > now}
             self.review_sessions = {k: owner for k, owner in self.review_sessions.items() if k in self.sessions}
             token = secrets.token_urlsafe(32)
@@ -734,7 +764,8 @@ def handler(app):
                     password = parse_qs(raw).get('password', [''])[0]
                     if len(password) > 512:
                         return self.send(413)
-                    token, status = app.login(password)
+                    client = client_key(self.client_address[0], self.headers.get_all('X-Forwarded-For', []))
+                    token, status = app.login(password, client)
                     if not token:
                         return self.send(status, 'Sign in failed. After five failures, wait 15 minutes. Return to sign in to retry.', 'text/plain; charset=utf-8')
                     return self.send(303, headers={'Location': '/', 'Set-Cookie': f'hq_session={token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=43200'})

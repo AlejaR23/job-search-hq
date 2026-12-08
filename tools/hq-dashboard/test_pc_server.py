@@ -32,6 +32,27 @@ spec = importlib.util.spec_from_file_location('hq_pc', HERE / 'server.py')
 hq = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hq)
 
+# CHQ-7: Give one-time PowerShell startup costs a separate budget from the launcher.
+POWERSHELL_WARMUP_TIMEOUT = 120
+_powershell_warmed = False
+
+
+def warm_powershell():
+    global _powershell_warmed
+    if _powershell_warmed:
+        return
+    command = (
+        "$ErrorActionPreference = 'Stop'; "
+        "Join-Path $PSHOME 'powershell.exe' | Out-Null; "
+        "Get-Command Set-Content | Out-Null; "
+        "$mutex = New-Object Threading.Mutex; $mutex.Dispose(); "
+        "$sha = [Security.Cryptography.SHA256]::Create(); $sha.Dispose()"
+    )
+    subprocess.run(['powershell', '-NoProfile', '-Command', command],
+                   stdin=subprocess.DEVNULL, capture_output=True, check=True,
+                   timeout=POWERSHELL_WARMUP_TIMEOUT)
+    _powershell_warmed = True
+
 
 class StageHistory(unittest.TestCase):
     def test_replays_only_recorded_days_and_surviving_jobs(self):
@@ -79,7 +100,7 @@ class RequestLimits(unittest.TestCase):
         self.login_calls = []
         app = SimpleNamespace(host='', origin='')
 
-        def login(password):
+        def login(password, client='127.0.0.1'):
             self.login_calls.append(password)
             return None, 401
 
@@ -836,6 +857,49 @@ class Integration(unittest.TestCase):
         hq.unlock(self.state)
         self.assertEqual(self.app.login(self.password)[1], 200)
 
+    def forwarded_login(self, password, forwarded):
+        # The server only listens on loopback; Funnel sets X-Forwarded-For to the client address.
+        c = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        c.request('POST', '/api/login', urlencode({'password': password}), {
+            'Host': self.app.host, 'Origin': self.app.origin, 'X-Forwarded-For': forwarded,
+            'Content-Type': 'application/x-www-form-urlencoded'})
+        r = c.getresponse()
+        r.read()
+        c.close()
+        return r.status
+
+    def test_chq1_lockout_is_per_address_and_owner_can_still_sign_in(self):
+        # CHQ-1: five failures lock only that address; the owner signs in from another one.
+        stranger, owner = '203.0.113.7', '203.0.113.8'
+        err = __import__('io').StringIO()
+        with mock.patch.object(sys, 'stderr', err):
+            for _ in range(5):
+                self.assertEqual(self.forwarded_login('wrong-guess', stranger), 401)
+        self.assertEqual(self.forwarded_login(self.password, stranger), 429)
+        self.assertEqual(self.forwarded_login(self.password, owner), 303)
+        # A direct local sign-in (no proxy header) is not locked either.
+        self.assertEqual(self.request('POST', '/api/login', self.password)[0], 303)
+        # The lock is logged with address, never the password.
+        self.assertIn(stranger, err.getvalue())
+        self.assertNotIn('wrong-guess', err.getvalue())
+        # The lock survives a restart, still only for that address.
+        app2 = hq.App(self.state, self.book, self.app.origin)
+        self.assertEqual(app2.login(self.password, stranger)[1], 429)
+        self.assertEqual(app2.login(self.password, owner)[1], 200)
+        hq.unlock(self.state)
+        self.assertEqual(app2.login(self.password, stranger)[1], 200)
+
+    def test_chq1_client_cannot_pick_its_own_address(self):
+        # A client-written X-Forwarded-For entry is ignored; only the last (proxy-added) hop counts.
+        for n in range(5):
+            self.assertEqual(self.forwarded_login('wrong', f'198.51.100.{n}, 203.0.113.7'), 401)
+        self.assertEqual(self.forwarded_login(self.password, '198.51.100.99, 203.0.113.7'), 429)
+        # IPv6 clients are grouped by /64, so rotating the interface part does not reset the count.
+        for n in range(5):
+            self.assertEqual(self.forwarded_login('wrong', f'2001:db8:1:2::{n + 1}'), 401)
+        self.assertEqual(self.forwarded_login(self.password, '2001:db8:1:2::99'), 429)
+        self.assertEqual(self.forwarded_login(self.password, '2001:db8:1:3::1'), 303)
+
     def test_health_requires_completion_marker(self):
         self.assertEqual(self.app.health()['scan']['state'],'unknown')
         log=self.state/hq.load_component('hq_settings').load()['scan_log_glob'].replace('*','2026-11-04')
@@ -942,15 +1006,32 @@ try {
         script=self.state/'synthetic-scan.ps1'
         script.write_text(fake+launcher,encoding='utf-8-sig')
         command=['powershell','-NoProfile','-File',str(script)]
+        warm_powershell()
         with self.app.tracker.workbook_lock(book):
-            blocked=subprocess.run(command,capture_output=True,text=True,timeout=15)
+            blocked=subprocess.run(command,stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=15)
         self.assertEqual(blocked.returncode,1,blocked.stderr)
         self.assertFalse(list((root/'work'/'logs').glob('*.log')))
-        run=subprocess.run(command,capture_output=True,text=True,timeout=15)
+        run=subprocess.run(command,stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=15)
         self.assertEqual(run.returncode,0,run.stderr)
         logs=list((root/'work'/'logs').glob('*.log'))
         self.assertEqual(len(logs),1)
         self.assertIn('end (exit 0)',logs[0].read_text(encoding='utf-8-sig'))
+
+    def test_scan_launcher_coordinates_after_cold_powershell_start(self):
+        real_run = subprocess.run
+        cold = True
+
+        def run(command, **kwargs):
+            nonlocal cold
+            if cold and command[0] in ('powershell', 'powershell.exe'):
+                cold = False
+                if kwargs['timeout'] < 20:
+                    raise subprocess.TimeoutExpired(command, kwargs['timeout'])
+            return real_run(command, **kwargs)
+
+        with (mock.patch.object(sys.modules[__name__], '_powershell_warmed', False),
+              mock.patch.object(subprocess, 'run', side_effect=run)):
+            self.test_scan_launcher_coordinates_without_real_scan()
 
     # Documents tab: fictional files only, in the temporary work folder. Claude · HQ Builder (Opus), 2026-11-05.
     REPORT = ('# Fictional shortlist\nIntro with **bold** and [a link](https://example.com/x).\n'
