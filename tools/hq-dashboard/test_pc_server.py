@@ -32,6 +32,27 @@ spec = importlib.util.spec_from_file_location('hq_pc', HERE / 'server.py')
 hq = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hq)
 
+# CHQ-7: Give one-time PowerShell startup costs a separate budget from the launcher.
+POWERSHELL_WARMUP_TIMEOUT = 120
+_powershell_warmed = False
+
+
+def warm_powershell():
+    global _powershell_warmed
+    if _powershell_warmed:
+        return
+    command = (
+        "$ErrorActionPreference = 'Stop'; "
+        "Join-Path $PSHOME 'powershell.exe' | Out-Null; "
+        "Get-Command Set-Content | Out-Null; "
+        "$mutex = New-Object Threading.Mutex; $mutex.Dispose(); "
+        "$sha = [Security.Cryptography.SHA256]::Create(); $sha.Dispose()"
+    )
+    subprocess.run(['powershell', '-NoProfile', '-Command', command],
+                   stdin=subprocess.DEVNULL, capture_output=True, check=True,
+                   timeout=POWERSHELL_WARMUP_TIMEOUT)
+    _powershell_warmed = True
+
 
 class StageHistory(unittest.TestCase):
     def test_replays_only_recorded_days_and_surviving_jobs(self):
@@ -985,15 +1006,32 @@ try {
         script=self.state/'synthetic-scan.ps1'
         script.write_text(fake+launcher,encoding='utf-8-sig')
         command=['powershell','-NoProfile','-File',str(script)]
+        warm_powershell()
         with self.app.tracker.workbook_lock(book):
-            blocked=subprocess.run(command,capture_output=True,text=True,timeout=15)
+            blocked=subprocess.run(command,stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=15)
         self.assertEqual(blocked.returncode,1,blocked.stderr)
         self.assertFalse(list((root/'work'/'logs').glob('*.log')))
-        run=subprocess.run(command,capture_output=True,text=True,timeout=15)
+        run=subprocess.run(command,stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=15)
         self.assertEqual(run.returncode,0,run.stderr)
         logs=list((root/'work'/'logs').glob('*.log'))
         self.assertEqual(len(logs),1)
         self.assertIn('end (exit 0)',logs[0].read_text(encoding='utf-8-sig'))
+
+    def test_scan_launcher_coordinates_after_cold_powershell_start(self):
+        real_run = subprocess.run
+        cold = True
+
+        def run(command, **kwargs):
+            nonlocal cold
+            if cold and command[0] in ('powershell', 'powershell.exe'):
+                cold = False
+                if kwargs['timeout'] < 20:
+                    raise subprocess.TimeoutExpired(command, kwargs['timeout'])
+            return real_run(command, **kwargs)
+
+        with (mock.patch.object(sys.modules[__name__], '_powershell_warmed', False),
+              mock.patch.object(subprocess, 'run', side_effect=run)):
+            self.test_scan_launcher_coordinates_without_real_scan()
 
     # Documents tab: fictional files only, in the temporary work folder. Claude · HQ Builder (Opus), 2026-11-05.
     REPORT = ('# Fictional shortlist\nIntro with **bold** and [a link](https://example.com/x).\n'
