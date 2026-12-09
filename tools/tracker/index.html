@@ -1096,7 +1096,7 @@ function region(w){w=w||"";
  if(HQ_SETTINGS.home_places_pattern&&new RegExp(HQ_SETTINGS.home_places_pattern,"i").test(w))return"CR";
  if(/latam|latin america|namer|americas/i.test(w))return"LATAM";
  return"OTHER"}
-function flag(code){const f=(REG[code]||REG.OTHER)[1];return f==="globe"?IC.globe:`<i class="flag ${f}" aria-hidden="true"></i>`}
+const flag=()=>"";
 function daysBetween(a,b){const d=(new Date(b)-new Date(a))/864e5;return isNaN(d)?null:Math.round(d)}
 // # Card 03: closing and re-check.
 function openState(j){if(j.posting&&j.posting.state!=="unknown")return["open","closed"].includes(j.posting.state)?j.posting.state:"unknown";const c=j._check||"";if(/^CLOSED|expired|no longer/i.test(c))return"closed";if(/^OPEN/i.test(c))return"open";return"unknown"}
@@ -1302,10 +1302,10 @@ function noMatch(){return emptyBox("No jobs match these filters","Try clearing a
 function warnFor(j,compact){const st=stageOf(j).id;if(["skipped","rejected"].includes(st))return"";
  if(j._open==="closed")return`<div class="warn">${IC.warn}Posting looks closed</div>`;
  return""}
-function locLine(j){return`<div class="loc">${flag(j._reg)}<span>${esc(j.Where||"Location not listed")}</span></div>`}
+function locLine(j){return`<div class="loc"><span>${esc(j.Where||"Location not listed")}</span></div>`}
 function jobCard(j,opts={}){const st=stageOf(j);const dim=closedStage(st)||j._open==="closed";
  return`<article class="card ${opts.list?"lcard":""} ${dim?"dim":""} ${S.sel===key(j)&&opts.list?"sel":""}" tabindex="0" ${opts.drag?'draggable="true"':""} data-k="${esc(key(j))}" data-drawer-trigger="list:${esc(key(j))}" aria-label="${esc(jname(j))}, ${esc(j.Role)}, ${esc(sl(j["My status"]))}">
- <div class="card-top">${av(j.Company,"sm")}<div class="t"><div class="co">${esc(j.Company)} <span class="pl">· ${flag(j._reg)}${esc(place(j))}</span></div><div class="ro">${esc(j.Role)}</div></div>${fitChip(j)}</div>
+ <div class="card-top">${av(j.Company,"sm")}<div class="t"><div class="co">${esc(j.Company)} <span class="pl">· ${esc(place(j))}</span></div><div class="ro">${esc(j.Role)}</div></div>${fitChip(j)}</div>
  ${postedAge(j)}
  <div class="card-foot"><div class="chips">${j.posting?.state==="closed"?`<span class="chip">Closed</span>`:""}${opts.list?`<span class="chip st"><i class="dot" style="color:${st.c}"></i>${esc(sl(j["My status"]))}</span>`:""}${j._sib.length?`<span class="chip" title="Also: ${esc(j._sib.map(x=>place(x)+" ("+sheetShort(x._sheet)+")").join("; "))}">Also in ${j._sib.length} place${j._sib.length>1?"s":""}</span>`:""}</div></div>
  ${warnFor(j,true)||(S.attention&&attention(j)?`<div class="warn a">${IC.info}${esc(attention(j))}</div>`:"")}${opts.drag?`<span class="drag-handle" title="Arrastrar para mover" aria-label="Arrastrar para mover ${esc(j.Company)}">${IC.grip}</span>`:""}</article>`}
@@ -1853,7 +1853,7 @@ function detail(j){const st=stageOf(j),si=stageIdx(j),closed=closedStage(st);
  if(other)ban.push(`<div class="banner a">${IC.info}<span>Status <b>${esc(j["My status"])}</b> isn't one of the tracker's statuses, so it's counted under “Other status”. Pick a status below to fix it.</span></div>`);
  if(closed)ban.push(`<div class="banner n">${IC.info}<span>Marked <b>${esc(sl(j["My status"]))}</b>. <button class="linkbtn" data-step="tracked" style="padding:0">Move back to first stage</button></span></div>`);
  return`<article class="detail" data-k="${esc(key(j))}" aria-label="${esc(jname(j))} details">
- <div class="d-head">${av(j.Company,"lg")}<div class="t"><h2>${esc(j.Company)} <span class="pl">· ${flag(j._reg)} ${esc(place(j))}</span></h2><div class="role">${esc(j.Role)}</div></div><div class="d-actions d-actions-top">${/^https?:\/\//.test(j.Link)?`<a class="btn" href="${esc(j.Link)}" target="_blank" rel="noopener noreferrer">Open posting ${IC.ext}<span class="sr"> (opens a new tab)</span></a><button class="btn ghost" data-copy="${esc(j.Link)}">${IC.copy}Copy link</button>`:`<span style="color:var(--mute);font-size:13px">No link saved</span>`}</div></div>
+ <div class="d-head">${av(j.Company,"lg")}<div class="t"><h2>${esc(j.Company)} <span class="pl">· ${esc(place(j))}</span></h2><div class="role">${esc(j.Role)}</div></div><div class="d-actions d-actions-top">${/^https?:\/\//.test(j.Link)?`<a class="btn" href="${esc(j.Link)}" target="_blank" rel="noopener noreferrer">Open posting ${IC.ext}<span class="sr"> (opens a new tab)</span></a><button class="btn ghost" data-copy="${esc(j.Link)}">${IC.copy}Copy link</button>`:`<span style="color:var(--mute);font-size:13px">No link saved</span>`}</div></div>
  ${fitDetail(j)}
  ${ban.join("")}
  ${j._sib.length?`<div class="banner n">${IC.info}<span>Same company, other postings: ${j._sib.map(x=>`<button class="linkbtn" style="padding:0 2px" data-open="${esc(key(x))}">${esc(place(x))} · ${esc(sheetShort(x._sheet))}</button>`).join(", ")}</span></div>`:""}
@@ -1861,7 +1861,7 @@ function detail(j){const st=stageOf(j),si=stageIdx(j),closed=closedStage(st);
   <h4>Posting and application</h4>
   <div class="gd-qual-list">
    <div class="gd-qual-item">${j._open==="open"?`<span class="gd-check">${IC.check}</span>`:""}<div><b>Posting status:</b><small>${j.posting&&j.posting.state!=="unknown"?esc(postingText(j)):j._check?esc(j._check):"Not checked"}</small></div></div>
-   <div class="gd-qual-item"><div><b>Location &amp; Remote:</b><small>${flag(j._reg)} ${esc(j.Where||place(j))}${j._remote?" · Remote-friendly":""}</small></div></div>
+   <div class="gd-qual-item"><div><b>Location &amp; Remote:</b><small>${esc(j.Where||place(j))}${j._remote?" · Remote-friendly":""}</small></div></div>
   </div>
   <div style="margin-top:20px"><h4 style="font-size:14px;margin-bottom:12px">Application progress</h4><ol class="stepper ${closed?"closed":""}">${steps}</ol></div>
   <div class="form2" style="margin-top:18px"><label class="f">Status<select class="inp" data-status>${D.statuses.filter(name=>allowedMove(j,STAGES.find(s=>s.drop===name))).map(s=>`<option value="${esc(s)}" ${s===j["My status"]?"selected":""}>${esc(sl(s))}</option>`).join("")}${D.statuses.includes(j["My status"])?"":`<option selected>${esc(j["My status"])}</option>`}</select></label>

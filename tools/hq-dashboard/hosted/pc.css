@@ -42,7 +42,9 @@
 /* Document origins in the job drawer */
 .pc-job-docs{flex:1 0 100%;order:10;min-width:0;overflow-wrap:anywhere;margin-top:4px}
 .pc-job-docs:empty{display:none}
-.pc-job-site-btns{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0}
+.pc-job-site-btns{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0 0}
+.d-actions-top .pc-job-site-btns{justify-content:flex-end}
+@media (max-width:900px){.d-actions-top .pc-job-site-btns{justify-content:flex-start}}
 .pc-job-file{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}
 .pc-job-file>span{flex:1 1 220px;min-width:0}
 .pc-job-file .btn{white-space:normal;max-width:100%}
