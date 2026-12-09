@@ -88,7 +88,7 @@ dialog#settingsDlg form{padding:0;display:grid;gap:12px}
 @media (prefers-reduced-motion:reduce){dialog#settingsDlg::backdrop{backdrop-filter:none;-webkit-backdrop-filter:none}}
 
 /* Draft section: Fit checks (client-side preview ready for backend wiring) */
-#v-fit-checks{display:flex;flex-direction:column;gap:14px}
+#v-fit-checks{box-sizing:border-box;width:100%;max-width:100%;margin:0;padding:20px 28px 48px;display:flex;flex-direction:column;gap:14px}
 #v-fit-checks[hidden]{display:none}
 .fc-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:var(--r,12px);padding:16px 18px;box-shadow:var(--shadow)}
 .fc-head-t{min-width:0;display:flex;flex-direction:column;gap:4px}
@@ -137,6 +137,7 @@ dialog#settingsDlg form{padding:0;display:grid;gap:12px}
 .fc-empty h3{margin:0;font-size:15px;color:var(--ink)}
 .fc-empty p{margin:0;font-size:13px;max-width:46ch;line-height:1.45}
 @media (max-width:900px){
+ #v-fit-checks{padding:14px 16px 40px}
  .fc-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
  .fc-split{grid-template-columns:1fr}
  .fc-spec-grid{grid-template-columns:1fr}
