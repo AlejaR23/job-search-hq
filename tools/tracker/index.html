@@ -144,22 +144,36 @@ a{color:var(--blue-ink)}
 .sidebar-toggle:hover{background:color-mix(in srgb,var(--ink) 6%,transparent);color:var(--ink)}
 .sidebar-toggle svg{width:21px;height:21px}
 .seg{display:flex;flex-direction:column;background:transparent;border:0;border-radius:0;padding:0;gap:3px;width:100%;min-width:0;margin:0}
-.seg button,.app-sidebar .footer-status .btn.ghost.nav-link{box-sizing:border-box;width:100%;height:40px;border:1px solid transparent;background:transparent;padding:0 12px;border-radius:9px;color:var(--ink2);font-size:14.5px;font-weight:500;display:flex;align-items:center;justify-content:flex-start;gap:11px;white-space:nowrap;overflow:hidden;transition:background .15s ease,color .15s ease,border-color .15s ease,box-shadow .15s ease;position:relative;text-align:left;text-decoration:none}
+.seg button,.app-sidebar .footer-status .btn.ghost.nav-link{box-sizing:border-box;width:100%;height:40px;border:1px solid transparent;background:transparent;padding:0 10px 0 18px;border-radius:9px;color:var(--ink2);font-size:14.5px;font-weight:500;display:flex;align-items:center;justify-content:flex-start;gap:10px;white-space:nowrap;overflow:hidden;transition:background .15s ease,color .15s ease,border-color .15s ease,box-shadow .15s ease;position:relative;text-align:left;text-decoration:none}
 .seg button:hover,.app-sidebar .footer-status .btn.ghost.nav-link:hover{color:var(--ink);background:color-mix(in srgb,var(--ink) 5%,transparent);filter:none;border-color:transparent}
-.seg button[aria-selected=true]{background:var(--canvas-bg);color:var(--ink);font-weight:600;border-color:color-mix(in srgb,var(--line) 85%,transparent);box-shadow:0 1px 2px rgba(15,23,42,.05)}
-:root:not([data-theme="light"]) .seg button[aria-selected=true]{background:var(--soft);border-color:color-mix(in srgb,var(--line) 90%,transparent);box-shadow:none}
-.seg svg,.app-sidebar .footer-status .btn.ghost.nav-link svg{width:21px;height:21px;flex:none;color:var(--mute);transition:color .15s ease}
-.seg button[aria-selected=true] svg,.seg button:hover svg,.app-sidebar .footer-status .btn.ghost.nav-link:hover svg{color:var(--ink)}
-.seg button .l,.app-sidebar .footer-status .btn.ghost.nav-link .l{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.seg button[aria-selected=true]{background:color-mix(in srgb,var(--blue) 10%,var(--canvas-bg));color:var(--blue-ink);font-weight:600;border-color:color-mix(in srgb,var(--blue) 22%,transparent);box-shadow:none}
+:root:not([data-theme="light"]) .seg button[aria-selected=true]{background:color-mix(in srgb,var(--blue) 16%,var(--soft));color:var(--blue-ink);border-color:color-mix(in srgb,var(--blue) 30%,transparent);box-shadow:none}
+.seg button[aria-selected=true]::after{content:"";position:absolute;left:0;top:9px;bottom:9px;width:3px;border-radius:99px;background:var(--blue)}
+.seg svg:not(.nav-chevron),.app-sidebar .footer-status .btn.ghost.nav-link svg:not(.nav-chevron){width:21px;height:21px;flex:none;color:var(--mute);transition:color .15s ease}
+.seg button:hover svg:not(.nav-chevron),.app-sidebar .footer-status .btn.ghost.nav-link:hover svg:not(.nav-chevron){color:var(--ink)}
+.seg button[aria-selected=true] svg:not(.nav-chevron){color:var(--blue-ink)}
+.seg button .l,.app-sidebar .footer-status .btn.ghost.nav-link .l{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.seg button .nav-grip{position:absolute;left:2px;top:50%;transform:translateY(-50%);width:12px;height:16px;display:inline-flex;align-items:center;justify-content:center;color:var(--mute);opacity:0;pointer-events:none;transition:opacity .15s ease}
+.seg button .nav-grip svg{width:12px!important;height:14px!important;display:block}
+.seg button:hover .nav-grip,.seg button:focus-visible .nav-grip{opacity:.72}
+.seg button[draggable="true"]{cursor:pointer}
+.seg button[draggable="true"]:hover{cursor:grab}
+.seg button.dragging{opacity:.42;cursor:grabbing}
+.seg button.drag-over-top{box-shadow:inset 0 2px 0 0 var(--blue)}
+.seg button.drag-over-bottom{box-shadow:inset 0 -2px 0 0 var(--blue)}
+.nav-chevron{width:15px;height:15px;flex:none;margin-left:auto;color:var(--mute);opacity:.55;transition:transform .15s ease,color .15s ease,opacity .15s ease}
+.seg button:hover .nav-chevron,.app-sidebar .footer-status .btn.ghost.nav-link:hover .nav-chevron{opacity:1;transform:translateX(1.5px);color:var(--ink)}
+.seg button[aria-selected=true] .nav-chevron{color:var(--blue-ink);opacity:1}
 @media (min-width:901px){
  .app-sidebar .seg button,.app-sidebar .footer-status .nav-link{justify-content:flex-start;min-height:40px;min-width:0}
- .app-sidebar .seg button[aria-selected=true]{background:var(--canvas-bg);color:var(--ink)}
- :root:not([data-theme="light"]) .app-sidebar .seg button[aria-selected=true]{background:var(--soft);color:var(--ink)}
+ .app-sidebar .seg button[aria-selected=true]{background:color-mix(in srgb,var(--blue) 10%,var(--canvas-bg));color:var(--blue-ink)}
+ :root:not([data-theme="light"]) .app-sidebar .seg button[aria-selected=true]{background:color-mix(in srgb,var(--blue) 16%,var(--soft));color:var(--blue-ink)}
  html[data-sidebar="collapsed"] .app-sidebar{width:64px;flex:0 0 64px;padding:6px 8px 14px}
  html[data-sidebar="collapsed"] .sidebar-head{justify-content:center;padding:2px 0 4px}
  html[data-sidebar="collapsed"] .sidebar-title{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);opacity:0;pointer-events:none}
  html[data-sidebar="collapsed"] .app-sidebar .seg button,html[data-sidebar="collapsed"] .app-sidebar .footer-status .nav-link{width:44px;height:42px;padding:0;margin:0 auto;justify-content:center;gap:0}
  html[data-sidebar="collapsed"] .app-sidebar .seg button svg,html[data-sidebar="collapsed"] .app-sidebar .footer-status .nav-link svg{width:22px;height:22px}
+ html[data-sidebar="collapsed"] .app-sidebar .seg button .nav-grip,html[data-sidebar="collapsed"] .app-sidebar .seg button .nav-chevron,html[data-sidebar="collapsed"] .app-sidebar .nav-chevron,html[data-sidebar="collapsed"] .app-sidebar .seg button[aria-selected=true]::after{display:none}
  html[data-sidebar="collapsed"] .seg button .l,html[data-sidebar="collapsed"] .footer-status .nav-link .l{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);opacity:0}
  html[data-sidebar="collapsed"] .app-footer{padding:8px 0 0}
  html[data-sidebar="collapsed"] .footer-status{align-items:center;gap:10px}
@@ -893,6 +907,7 @@ kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;paddi
  .sidebar-head{display:none}
  .app-sidebar .seg{order:1;flex-direction:row;width:100%;padding:0 12px 8px;gap:4px;overflow-x:auto;justify-content:flex-start}
  .app-sidebar .seg button{width:auto;flex:1 1 auto;min-width:0;justify-content:center;padding:6px 6px;height:auto}
+ .app-sidebar .seg button .nav-grip,.app-sidebar .seg button .nav-chevron,.app-sidebar .nav-chevron,.app-sidebar .seg button[aria-selected=true]::after{display:none}
  .app-canvas{order:2;margin:0 8px 8px;border-radius:12px}
  .app-sidebar .app-footer{order:3;margin-top:0;padding:10px 14px calc(12px + env(safe-area-inset-bottom,0px));border-top:0}
  .app-sidebar .footer-status{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px}
@@ -911,10 +926,10 @@ kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;paddi
 }
 @media (max-width:560px){
  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
- .app-sidebar .seg{gap:2px;padding:0 8px 8px}
- .app-sidebar .seg button{flex:1 1 auto;min-width:0;padding:7px 2px;gap:4px}
- .app-sidebar .seg button span.l{font-size:12px}
- .app-sidebar .seg svg{display:none}
+ .app-sidebar .seg{gap:2px;padding:0 6px 8px}
+ .app-sidebar .seg button{flex:1 1 auto;min-width:0;padding:6px 2px;gap:2px}
+ .app-sidebar .seg button span.l{font-size:10.5px;letter-spacing:-0.02em}
+ .app-sidebar .seg button svg{display:none}
  .actions .btn .l,.actions #fbtn .l{display:none}
  .actions #addbtn{padding:0 10px}
  .actions #fbtn{padding:0 8px}
@@ -1994,11 +2009,101 @@ function toggleSidebar(){
  syncSidebarBtn();
 }
 syncSidebarBtn();
-$("#sidebarToggle")?.addEventListener("click",toggleSidebar);
-$$(".seg button").forEach(b=>{if(!b.title)b.title=b.textContent.trim()});
+$("#sidebarToggle")?.addEventListener("click",()=>{toggleSidebar();syncSidebarDrag()});
+const NAV_CHEVRON='<svg class="nav-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>';
+function syncSidebarDrag(){
+ const canDrag=wide()&&document.documentElement.dataset.sidebar!=="collapsed";
+ $$(".seg button").forEach(b=>{b.draggable=canDrag});
+}
+window.enhanceSidebarNav=function(){
+ $$(".seg button").forEach(b=>{
+  if(!b.title)b.title=b.textContent.trim();
+  if(!b.querySelector(".nav-grip")){
+   const grip=document.createElement("span");
+   grip.className="nav-grip";
+   grip.setAttribute("aria-hidden","true");
+   grip.innerHTML=IC.grip;
+   b.prepend(grip);
+  }
+  if(!b.querySelector(".nav-chevron"))b.insertAdjacentHTML("beforeend",NAV_CHEVRON);
+ });
+ syncSidebarDrag();
+};
+window.applySidebarOrder=function(){
+ const seg=$(".seg");if(!seg)return;
+ const saved=store.get("sidebarOrder",null);
+ if(!Array.isArray(saved)||!saved.length)return;
+ const map=new Map($$(".seg button").map(b=>[b.dataset.v,b]));
+ saved.forEach(v=>{const b=map.get(v);if(b){seg.append(b);map.delete(v)}});
+};
+function saveSidebarOrder(){
+ store.set("sidebarOrder",$$(".seg button").map(b=>b.dataset.v).filter(Boolean));
+}
+enhanceSidebarNav();
+applySidebarOrder();
 $(".brand")?.addEventListener("click",()=>{const b=$(".seg button[data-v='overview']");if(b)b.click();else{S.view="overview";render()}window.scrollTo({top:0,behavior:"instant"})});
-$$(".seg button").forEach(b=>b.onclick=()=>{S.view=b.dataset.v;render()});
-$(".seg").addEventListener("keydown",e=>{if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key))return;e.preventDefault();const bs=$$(".seg button");const i=bs.findIndex(b=>b.dataset.v===S.view);const n=bs[(i+(e.key==="ArrowRight"||e.key==="ArrowDown"?1:bs.length-1))%bs.length];S.view=n.dataset.v;render();n.focus()});
+{
+ const seg=$(".seg");
+ let dragBtn=null,dropPos="before",dragJustEnded=false;
+ const clearDrop=()=>{$$(".seg button.drag-over-top,.seg button.drag-over-bottom").forEach(x=>x.classList.remove("drag-over-top","drag-over-bottom"))};
+ seg.addEventListener("click",e=>{
+  if(dragJustEnded){dragJustEnded=false;return}
+  const b=e.target.closest("button[data-v]");if(!b)return;
+  S.view=b.dataset.v;render();
+ });
+ seg.addEventListener("dragstart",e=>{
+  const b=e.target.closest("button[data-v]");
+  if(!b||!wide()||document.documentElement.dataset.sidebar==="collapsed"){e.preventDefault();return}
+  dragBtn=b;b.classList.add("dragging");
+  if(e.dataTransfer){e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",b.dataset.v||"")}
+ });
+ seg.addEventListener("dragover",e=>{
+  if(!dragBtn)return;
+  const target=e.target.closest("button[data-v]");
+  if(!target||target===dragBtn)return;
+  e.preventDefault();
+  if(e.dataTransfer)e.dataTransfer.dropEffect="move";
+  clearDrop();
+  const rect=target.getBoundingClientRect();
+  dropPos=e.clientY<rect.top+rect.height/2?"before":"after";
+  target.classList.add(dropPos==="before"?"drag-over-top":"drag-over-bottom");
+ });
+ seg.addEventListener("dragleave",e=>{
+  const target=e.target.closest("button[data-v]");
+  if(target&&!target.contains(e.relatedTarget))target.classList.remove("drag-over-top","drag-over-bottom");
+ });
+ seg.addEventListener("drop",e=>{
+  if(!dragBtn)return;
+  e.preventDefault();
+  const target=e.target.closest("button[data-v]");
+  clearDrop();
+  if(target&&target!==dragBtn){
+   seg.insertBefore(dragBtn,dropPos==="before"?target:target.nextSibling);
+   saveSidebarOrder();
+  }
+ });
+ seg.addEventListener("dragend",()=>{
+  clearDrop();
+  if(dragBtn){dragBtn.classList.remove("dragging");dragBtn=null;dragJustEnded=true;setTimeout(()=>{dragJustEnded=false},50)}
+ });
+ seg.addEventListener("keydown",e=>{
+  if(e.altKey&&(e.key==="ArrowUp"||e.key==="ArrowDown")){
+   const b=e.target.closest("button[data-v]");if(!b)return;
+   e.preventDefault();
+   const sib=e.key==="ArrowUp"?b.previousElementSibling:b.nextElementSibling;
+   if(sib&&sib.matches("button[data-v]")){
+    seg.insertBefore(b,e.key==="ArrowUp"?sib:sib.nextSibling);
+    saveSidebarOrder();b.focus();
+   }
+   return;
+  }
+  if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key))return;
+  e.preventDefault();const bs=$$(".seg button");const i=bs.findIndex(b=>b.dataset.v===S.view);
+  const n=bs[(i+(e.key==="ArrowRight"||e.key==="ArrowDown"?1:bs.length-1))%bs.length];
+  S.view=n.dataset.v;render();n.focus();
+ });
+ addEventListener("resize",syncSidebarDrag);
+}
 let qT;const onQ=e=>{clearTimeout(qT);const v=e.target.value;if(!v.trim()){S.q="";render();return}qT=setTimeout(()=>{S.q=$("#q").value;render()},120)};
 ["input","search","change"].forEach(ev=>$("#q").addEventListener(ev,onQ));
 $("#themeBtn").onclick=toggleTheme;
