@@ -125,11 +125,15 @@ function pcDocs(data){
  $('#reports').innerHTML=REPORTS.length?`<ul class="cvl">${REPORTS.map(r=>`<li><span class="t"><b>${esc(r.title)}</b><small>${esc(pcDate(r.updated))}</small></span><span class="pc-acts"><button class="btn" type="button" data-pc-read="${esc(r.id)}">Read</button><button class="btn ghost pc-dl" type="button" data-pc-report="${esc(r.id)}" data-fmt="md">${IC.dl}<span>.md</span></button><button class="btn ghost pc-dl" type="button" data-pc-report="${esc(r.id)}" data-fmt="docx">${IC.dl}<span>.docx</span></button></span></li>`).join('')}</ul>`:'<p class="mut">No reports yet.</p>';
  if(READY&&($('#drawer').classList.contains('on')||S.view==='list'))render()}
 gotCvs=function(files){pcDocs({cvs:files,letters:CLS,reports:REPORTS})};
+function pcJobSiteDocs(j){const docs=[...CVS,...CLS],newest=(a,b)=>String(b.created||b.updated).localeCompare(String(a.created||a.updated));
+ return docs.filter(d=>d.made_by==='site'&&d.job_id===j._id).sort(newest)}
+function pcJobDocFacts(j){const site=pcJobSiteDocs(j);
+ return site.map(d=>`<dt>${d.kind==='cl'?'Cover letter':'CV'}</dt><dd>${d.kind==='cl'?'Cover letter':'CV'} for this role, made by the site on ${esc(pcDate(d.created))}</dd>`).join('')}
 function pcJobDocs(j){const docs=[...CVS,...CLS],newest=(a,b)=>String(b.created||b.updated).localeCompare(String(a.created||a.updated));
- const site=docs.filter(d=>d.made_by==='site'&&d.job_id===j._id).sort(newest);
+ const site=pcJobSiteDocs(j);
  const outside=docs.filter(d=>d.made_by!=='site'&&alnum(d.company)&&alnum(j.Company).startsWith(alnum(d.company))).sort(newest);
  const button=(d,label,aria=label)=>`<button class="btn ghost" type="button" data-pc-file="${esc(d.id)}" data-kind="${esc(d.kind)}" aria-label="${esc(aria)}">${IC.dl}${esc(label)}</button>`;
- const files=(site.length||outside.length)?`<div class="pc-job-docs">${site.map(d=>`<div class="pc-job-file"><span>${d.kind==='cl'?'Cover letter':'CV'} for this role, made by the site on ${esc(pcDate(d.created))}</span>${button(d,d.kind==='cl'?'Download cover letter (.docx)':'Download CV (.docx)')}</div>`).join('')}${outside.length?`<section class="pc-older"><p>Older files for ${esc(j.Company)} (made outside the site)</p>${outside.map(d=>`<div class="pc-job-file"><span>${esc(d.title)} · ${esc(pcDate(d.created||d.updated))}</span>${button(d,'Download '+(d.kind==='cl'?'cover letter':'CV'),'Download '+d.title+' '+(d.kind==='cl'?'cover letter':'CV')+' (made outside the site)')}</div>`).join('')}</section>`:''}</div>`:'';
+ const files=(site.length||outside.length)?`<div class="pc-job-docs">${site.length?`<div class="pc-job-site-btns">${site.map(d=>button(d,d.kind==='cl'?'Download cover letter (.docx)':'Download CV (.docx)')).join('')}</div>`:''}${outside.length?`<section class="pc-older"><p>Older files for ${esc(j.Company)} (made outside the site)</p>${outside.map(d=>`<div class="pc-job-file"><span>${esc(d.title)} · ${esc(pcDate(d.created||d.updated))}</span>${button(d,'Download '+(d.kind==='cl'?'cover letter':'CV'),'Download '+d.title+' '+(d.kind==='cl'?'cover letter':'CV')+' (made outside the site)')}</div>`).join('')}</section>`:''}</div>`:'';
  return `${files}<button class="btn ghost" type="button" data-pc-letter="${esc(j._id)}">Write a cover letter</button>`}
 function pcWriteLetter(j){
  const done=POSTINGS.filter(p=>p.jobId===j._id).sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')))[0];

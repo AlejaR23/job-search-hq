@@ -784,12 +784,13 @@ border-radius:24px;border:1px solid var(--line);background:var(--card);color:var
 .stale-boards summary{cursor:pointer}
 .stale-boards ul{display:block;margin:6px 0 0;padding:0 0 0 1.25em}
 .sec h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:0 0 10px;font-weight:700}
-.stepper{display:grid;grid-template-columns:repeat(5,1fr);list-style:none;margin:0;padding:0;counter-reset:s}
-.stepper li{position:relative;text-align:center}
-.stepper li::before{content:"";position:absolute;top:13px;left:calc(-50% + 18px);right:calc(50% + 18px);height:2px;background:var(--line);border-radius:2px;z-index:1;pointer-events:none}
-.stepper li:first-child::before{display:none}
-.stepper li.done::before,.stepper li.cur::before{background:var(--green)}
-.stepper button{position:relative;z-index:2;border:0;background:none;padding:0;display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;color:var(--mute);font-size:12px;font-weight:600;touch-action:manipulation}
+.stepper{display:flex;align-items:flex-start;justify-content:space-between;position:relative;list-style:none;margin:0;padding:0;gap:6px;width:100%}
+.stepper::before{content:"";position:absolute;top:13px;left:14px;right:14px;height:2px;background:var(--line);border-radius:2px;z-index:1;pointer-events:none}
+.stepper li{position:relative;z-index:2;flex:0 1 auto;min-width:0;text-align:center}
+.stepper li::before{display:none}
+.stepper button{position:relative;z-index:2;border:0;background:none;padding:0;display:flex;flex-direction:column;align-items:center;gap:6px;width:100%;color:var(--mute);font-size:11.5px;font-weight:700;line-height:1.25;white-space:nowrap;touch-action:manipulation}
+.stepper li:first-child button{align-items:flex-start;text-align:left}
+.stepper li:last-child button{align-items:flex-end;text-align:right}
 .stepper .b{position:relative;z-index:2;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--card);border:2px solid var(--line);color:var(--mute);font-size:12px;font-weight:700;transition:border-color .15s ease,background-color .15s ease,color .15s ease,box-shadow .15s ease}
 .stepper button:hover .b{border-color:var(--blue);color:var(--ink)}
 .stepper li.done .b{background:var(--green);border-color:var(--green);color:#fff}
@@ -799,6 +800,7 @@ border-radius:24px;border:1px solid var(--line);background:var(--card);color:var
 .stepper svg{width:14px;height:14px;stroke-width:2.5}
 .stepper .sd{font-size:11px;font-weight:500;color:var(--mute);margin-top:-2px}
 .stepper .sd.warnd{color:var(--amber-ink)}
+@media (max-width:560px){.stepper{overflow-x:auto;scrollbar-width:none;gap:12px;padding-bottom:2px}.stepper::-webkit-scrollbar{display:none}.stepper li{flex:0 0 auto}.stepper button{font-size:11px}}
 .form2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 label.f{display:grid;gap:5px;font-size:12.5px;color:var(--ink2);font-weight:600}
 .inp{width:100%;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:8px 11px;outline:none;font-weight:400;color:var(--ink)}
@@ -1871,7 +1873,7 @@ function detail(j){const st=stageOf(j),si=stageIdx(j),closed=closedStage(st);
   <textarea class="inp" id="note-${j._row}" data-note rows="${Math.min(12,Math.max(4,Math.ceil(notes.length/60)+notes.split("\n").length))}" placeholder="Add a note: who you spoke to, follow-up date, salary range…">${esc(notes)}</textarea>
   <div class="note-bar"><small data-notestate>${j._noteSaved?"Saved to the spreadsheet · ":"Saved to the Notes column · "}<kbd>Ctrl</kbd>+<kbd>Enter</kbd></small><button class="btn" data-savenote disabled>${j._noteSaved?"Saved ✓":"Save notes"}</button></div>
   <dl class="facts" style="margin-top:18px"><dt>Posted</dt><dd>${esc(j.Posted||"Unknown")}</dd><dt>Posting</dt><dd>${esc(postingText(j))}</dd>
-   <dt>CV used</dt><dd>${esc(j["CV used"]||"None yet")}</dd>${j.Source?`<dt>Source</dt><dd>${esc(j.Source)}</dd>`:""}<dt>Spreadsheet</dt><dd>${esc(j._sheet)}, row ${j._row}${j["#"]?` (#${esc(j["#"])})`:""}</dd></dl>
+   <dt>CV used</dt><dd>${esc(j["CV used"]||"None yet")}</dd>${j.Source?`<dt>Source</dt><dd>${esc(j.Source)}</dd>`:""}<dt>Spreadsheet</dt><dd>${esc(j._sheet)}, row ${j._row}${j["#"]?` (#${esc(j["#"])})`:""}</dd>${typeof pcJobDocFacts==="function"?pcJobDocFacts(j):""}</dl>
  </section>
  </article>`}
 

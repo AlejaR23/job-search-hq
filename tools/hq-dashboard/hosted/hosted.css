@@ -147,7 +147,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
  .right{order:2}
  .actions .btn .l{display:none}
 }
-@media (max-width:360px){.top{padding-left:10px;padding-right:10px}.seg button{padding:7px 5px}.logo{display:none}.panel{padding:14px}.btn{white-space:normal;max-width:100%}.panel-h{flex-wrap:wrap}.stepper{grid-template-columns:repeat(5,minmax(0,1fr))}.stepper button{overflow-wrap:anywhere}}
+@media (max-width:360px){.top{padding-left:10px;padding-right:10px}.seg button{padding:7px 5px}.logo{display:none}.panel{padding:14px}.btn{white-space:normal;max-width:100%}.panel-h{flex-wrap:wrap}}
 @media (max-width:170px){.top{column-gap:0;padding-left:4px;padding-right:4px}.brand{display:none}.search[hidden]~.actions #addbtn{grid-area:2/5;margin-top:8px}main,.tool-in{padding-left:6px;padding-right:6px}.panel{padding:8px}.tiles{grid-template-columns:minmax(0,1fr)}#drawer{--dp:4px}.detail{padding:10px 8px}.d-head{flex-wrap:wrap}.card{padding:8px}.card-top{flex-wrap:wrap}}
 @media (max-width:560px){.acts>.btn,.doc-f>.btn{flex:1 1 100%;justify-content:center}.tool-foot .btn{width:100%;justify-content:center}.ph-row #r-add{flex:1 1 100%;justify-content:center}.op{flex-wrap:wrap}.op .t{flex:1 1 60%}.op .btn{flex:1 1 100%;justify-content:center}}
 
