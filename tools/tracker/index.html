@@ -287,7 +287,7 @@ main{flex:1 0 auto;width:100%;max-width:100%;margin:0;padding:20px 28px 48px}
 }
 
 /* Overview Charts Layout */
-.ov-middle-grid{display:grid;grid-template-columns:1fr 1fr;gap:calc(16px * 0.97);align-items:stretch;margin-top:16px;width:100%;box-sizing:border-box}
+.ov-middle-grid{display:grid;grid-template-columns:1fr 1fr;gap:calc(16px * 0.97);align-items:stretch;margin-top:0;width:100%;box-sizing:border-box}
 @media (max-width:959px){.ov-middle-grid{grid-template-columns:1fr}}
 .chart-nav{display:flex;align-items:center;justify-content:center;margin-bottom:14px}
 .chart-switch{position:relative;display:inline-grid;grid-template-columns:repeat(2,44px);align-items:center;padding:3px;border-radius:10px;background:var(--soft);border:1px solid var(--line)}
@@ -1494,16 +1494,6 @@ function sankey(js,C,phone=innerWidth<960){
 }
 /* ---------- views ---------- */
 function attnBtn(){const n=D.jobs.filter(j=>matches(j,"attention")&&attention(j)).length;return`<button class="btn ${S.attention?"":"ghost"} attn" data-act="attn" aria-pressed="${S.attention}">${IC.warn}Needs attention <span class="count">${n}</span></button>`}
-function applicationChart(C){
- const stages = STAGES.filter(s => s.id !== "other").map(s => ({
-  id: s.id,
-  label: s.label,
-  col: OVERVIEW_COLORS[s.id] || (s.id==="offer"?"var(--tc-offer, #10b981)":s.id==="rejected"?"var(--tc-rejected, #ef4444)":s.id==="skipped"?"var(--tc-skipped, #64748b)":s.c),
-  val: C[s.id] || 0
- }));
- if(C.other) stages.push({ id: "other", label: "Other", col: "var(--tc-skipped)", val: C.other || 0 });
- return donutChart(C,stages,"Application progress breakdown");
-}
 
 function scoreChart(jobs){
  const counts=Object.fromEntries(Object.keys(SCORE_ACTIONS).map(action=>[action,0]));
@@ -1654,12 +1644,6 @@ function overview(js){const C=counts(js);
   </div>
  </section>
  <div class="ov-middle-grid">
-  <section class="panel ov-chart-card" aria-labelledby="aph">
-   <div class="panel-h ov-chart-header">
-    <h2 id="aph">Application progress</h2>
-   </div>
-   ${applicationChart(C)}
-  </section>
   <section class="panel ov-chart-card" aria-labelledby="lsh">
    <div class="ov-panel-head">
     <div class="ov-panel-title-group">
@@ -1681,8 +1665,6 @@ function overview(js){const C=counts(js);
      </button></li>`;
    }).join("")}</ul>` : `<p class="ov-empty-msg">No jobs to show.</p>`}
   </section>
- </div>
- <div class="ov-bottom-grid" style="margin-top:16px">
   <section class="panel ov-chart-card" aria-labelledby="nth">
    <div class="ov-panel-head">
     <div class="ov-panel-title-group">
@@ -1693,6 +1675,8 @@ function overview(js){const C=counts(js);
    </div>
    ${att.length?`<ul class="ov-attention-list">${att.slice(0,4).map(j=>`<li><button data-open="${esc(key(j))}" data-drawer-trigger="attention:${esc(key(j))}">${av(j.Company,"sm")}<span class="t"><b>${esc(j.Company)} <span class="ov-co-sub">· ${esc(place(j))}</span></b><small style="color:var(--mute)">${esc(why(j))}</small></span><span class="ov-item-arrow">→</span></button></li>`).join("")}</ul>`:`<p class="ov-empty-msg">All clear: nothing closed, drafted or waiting on you.</p>`}
   </section>
+ </div>
+ <div class="ov-bottom-grid">
   <section class="panel ov-chart-card" aria-labelledby="rah">
    <div class="ov-panel-head">
     <div class="ov-panel-title-group">
@@ -1702,11 +1686,11 @@ function overview(js){const C=counts(js);
    </div>
    ${recentActivity(js)}
   </section>
+  <section class="panel ov-chart-card" aria-labelledby="score-action-heading">
+   <div class="panel-h ov-chart-header"><h2 id="score-action-heading">Score actions</h2></div>
+   ${scoreChart(js)}
+  </section>
  </div>
- <section class="panel ov-chart-card" aria-labelledby="score-action-heading" style="margin-top:16px">
-  <div class="panel-h ov-chart-header"><h2 id="score-action-heading">Score actions</h2></div>
-  ${scoreChart(js)}
- </section>
 </div>`}
 
 const stageColor=s=>s?s.c:"var(--mute)";
